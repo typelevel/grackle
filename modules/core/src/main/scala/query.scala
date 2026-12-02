@@ -166,7 +166,11 @@ object Query {
    * During compilation this node will be replaced by its definition, guarded by a `Narrow`
    * corresponding to the type condition of the fragment.
    */
-  case class UntypedFragmentSpread(name: String, directives: List[Directive]) extends Query {
+  case class UntypedFragmentSpread(
+      name: String,
+      directives: List[Directive],
+      location: Option[(Int, Int)] = None)
+      extends Query {
     def render = s"<fragment: $name>"
   }
 
@@ -179,7 +183,8 @@ object Query {
   case class UntypedInlineFragment(
       tpnme: Option[String],
       directives: List[Directive],
-      child: Query)
+      child: Query,
+      location: Option[(Int, Int)] = None)
       extends Query {
     def render = s"<fragment: ${tpnme.map(tc => s"on $tc ").getOrElse("")} ${child.render}>"
   }
@@ -293,7 +298,8 @@ object Query {
       name: String,
       tpe: Ast.Type,
       default: Option[Value],
-      directives: List[Directive])
+      directives: List[Directive],
+      location: Option[(Int, Int)] = None)
 
   /**
    * Precursor of a fragment definition before compilation

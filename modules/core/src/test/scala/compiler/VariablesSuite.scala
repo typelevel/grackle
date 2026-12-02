@@ -543,7 +543,8 @@ final class VariablesSuite extends CatsEffectSuite {
       }
     """
 
-    val expected = Result.failure("Expected Boolean found 'null' for 'if' in directive skip")
+    val expected = Result.failure(
+      Problem("Expected Boolean found 'null' for 'if' in directive skip", List((5, 11))))
 
     val compiled = VariablesMapping.compiler.compile(query)
 
@@ -562,7 +563,7 @@ final class VariablesSuite extends CatsEffectSuite {
 
     val compiled = VariablesMapping.compiler.compile(query)
 
-    val expected = Result.failure("Variable 'devicePicSize' is unused")
+    val expected = Result.failure(Problem("Variable 'devicePicSize' is unused", List((2, 28))))
 
     assertEquals(compiled, expected)
   }
@@ -755,7 +756,8 @@ final class VariablesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query', but found 'a', 'b'")
+      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query', but found 'a', 'b'",
+      List((3, 9)))
     val compiled = VariablesMapping.compiler.compile(query, untypedVars = Some(variables))
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
   }
@@ -775,7 +777,8 @@ final class VariablesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Value for member field 'a' must be non-null for OneOfInObj in field 'oneOfTest' of type 'Query'")
+      "Value for member field 'a' must be non-null for OneOfInObj in field 'oneOfTest' of type 'Query'",
+      List((3, 9)))
     val compiled = VariablesMapping.compiler.compile(query, untypedVars = Some(variables))
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
   }
@@ -791,7 +794,8 @@ final class VariablesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query'")
+      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query'",
+      List((3, 9)))
     val compiled = VariablesMapping.compiler.compile(query, untypedVars = Some(variables))
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
   }
@@ -812,7 +816,8 @@ final class VariablesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query', but found 'a', 'b'")
+      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query', but found 'a', 'b'",
+      List((3, 9)))
     val compiled = VariablesMapping.compiler.compile(query, untypedVars = Some(variables))
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
   }
@@ -828,7 +833,8 @@ final class VariablesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query', but found 'a', 'b'")
+      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfTest' of type 'Query', but found 'a', 'b'",
+      List((3, 9)))
     val compiled = VariablesMapping.compiler.compile(query, untypedVars = Some(variables))
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
   }

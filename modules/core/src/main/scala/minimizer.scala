@@ -83,7 +83,7 @@ object QueryMinimizer {
           case _ =>
             vars
               .map {
-                case VariableDefinition(name, tpe, default, dirs, desc) =>
+                case VariableDefinition(name, tpe, default, dirs, desc, _) =>
                   s"${renderDescription(desc)}$$${name.value}:${tpe.name}${default.map(v => s"=${renderValue(v)}").getOrElse("")}${renderDirectives(dirs)}"
               }
               .mkString("(", ",", ")")

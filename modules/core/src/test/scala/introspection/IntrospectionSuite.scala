@@ -2030,7 +2030,8 @@ final class IntrospectionSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "No field '__type' for type Query"
+            "message" : "No field '__type' for type Query",
+            "locations" : [ { "line" : 3, "column" : 9 } ]
           }
         ]
       }

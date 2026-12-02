@@ -54,7 +54,8 @@ final class ParserSuite extends CatsEffectSuite {
               Field(None, Name("name"), Nil, Nil, Nil, Some((4, 11)))
             ),
             Some((3, 9)))
-        )
+        ),
+        location = Some((2, 7))
       )
 
     assertEquals(query, List(expected))
@@ -90,7 +91,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -129,7 +131,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -198,7 +201,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -368,7 +372,13 @@ final class ParserSuite extends CatsEffectSuite {
       Operation(
         Query,
         Some(Name("getZuckProfile")),
-        List(VariableDefinition(Name("devicePicSize"), Named(Name("Int")), None, Nil)),
+        List(
+          VariableDefinition(
+            Name("devicePicSize"),
+            Named(Name("Int")),
+            None,
+            Nil,
+            location = Some((2, 28)))),
         Nil,
         List(
           Field(
@@ -389,7 +399,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -418,7 +429,8 @@ final class ParserSuite extends CatsEffectSuite {
             Name("devicePicSize"),
             Named(Name("Int")),
             Some(IntValue(10)),
-            Nil)),
+            Nil,
+            location = Some((2, 28)))),
         Nil,
         List(
           Field(
@@ -439,7 +451,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -468,7 +481,8 @@ final class ParserSuite extends CatsEffectSuite {
             Name("devicePicSize"),
             Named(Name("Int")),
             None,
-            List(Directive(Name("dir"), Nil)))),
+            List(Directive(Name("dir"), Nil)),
+            location = Some((2, 28)))),
         Nil,
         List(
           Field(
@@ -489,7 +503,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -562,7 +577,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Some((4, 9))
           )
-        )
+        ),
+        location = Some((3, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -608,18 +624,20 @@ final class ParserSuite extends CatsEffectSuite {
               List((Name("id"), IntValue(1000))),
               Nil,
               List(
-                FragmentSpread(Name("frag"), Nil),
+                FragmentSpread(Name("frag"), Nil, Some((4, 11))),
                 InlineFragment(
                   Some(Named(Name("Character"))),
                   Nil,
                   List(
                     Field(None, Name("age"), Nil, Nil, Nil, Some((6, 13)))
-                  )
+                  ),
+                  Some((5, 11))
                 )
               ),
               Some((3, 9))
             )
-          )
+          ),
+          location = Some((2, 7))
         ),
         FragmentDefinition(
           Name("frag"),
@@ -654,7 +672,13 @@ final class ParserSuite extends CatsEffectSuite {
       Operation(
         Query,
         Some(Name("frag")),
-        List(VariableDefinition(Name("expanded"), Named(Name("Boolean")), None, Nil)),
+        List(
+          VariableDefinition(
+            Name("expanded"),
+            Named(Name("Boolean")),
+            None,
+            Nil,
+            location = Some((2, 18)))),
         Nil,
         List(
           Field(
@@ -668,12 +692,14 @@ final class ParserSuite extends CatsEffectSuite {
                 None,
                 List(
                   Directive(Name("include"), List((Name("if"), Variable(Name("expanded")))))),
-                List(Field(None, Name("age"), List(), List(), List(), Some((6, 13))))
+                List(Field(None, Name("age"), List(), List(), List(), Some((6, 13)))),
+                Some((5, 11))
               )
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -711,12 +737,14 @@ final class ParserSuite extends CatsEffectSuite {
               InlineFragment(
                 None,
                 List(Directive(Name("dir"), Nil)),
-                List(Field(None, Name("age"), List(), List(), List(), Some((6, 13))))
+                List(Field(None, Name("age"), List(), List(), List(), Some((6, 13)))),
+                Some((5, 11))
               )
             ),
             Some((3, 9))
           )
-        )
+        ),
+        location = Some((2, 7))
       )
 
     parser.parseText(query).toOption match {
@@ -729,7 +757,8 @@ final class ParserSuite extends CatsEffectSuite {
 
     def assertParse(input: String, expected: Value) =
       parser.parseText(s"query { foo(bar: $input) }").toOption match {
-        case Some(List(Operation(_, _, _, _, List(Field(_, _, List((_, v)), _, _, _)), _))) =>
+        case Some(
+              List(Operation(_, _, _, _, List(Field(_, _, List((_, v)), _, _, _)), _, _))) =>
           assertEquals(v, expected)
         case _ => assert(false)
       }
@@ -999,7 +1028,8 @@ final class ParserSuite extends CatsEffectSuite {
           None,
           Nil,
           Nil,
-          List(Field(None, Name("x"), Nil, Nil, Nil, Some(location)))))
+          List(Field(None, Name("x"), Nil, Nil, Nil, Some(location))),
+          location = Some((1, 1))))
 
     assertEquals(parser.parseText("query { x } # done"), Result(expected((1, 9))))
     assertEquals(parser.parseText("query { x } #"), Result(expected((1, 9))))
@@ -1025,8 +1055,9 @@ final class ParserSuite extends CatsEffectSuite {
               Name("x"),
               Nil,
               Nil,
-              List(FragmentSpread(Name("onlyFriends"), Nil)),
-              Some((2, 15))))),
+              List(FragmentSpread(Name("onlyFriends"), Nil, Some((2, 19)))),
+              Some((2, 15)))),
+          location = Some((2, 7))),
         FragmentDefinition(
           Name("onlyFriends"),
           Named(Name("X")),
@@ -1062,7 +1093,8 @@ final class ParserSuite extends CatsEffectSuite {
             Nil,
             Nil,
             Some((1, 9))
-          ))
+          )),
+        location = Some((1, 1))
       )
 
     assertEquals(parser.parseText(query), Result(List(expected)))
@@ -1088,7 +1120,8 @@ final class ParserSuite extends CatsEffectSuite {
             ),
             Nil,
             Nil,
-            Some((1, 9))))
+            Some((1, 9)))),
+        location = Some((1, 1))
       )
 
     assertEquals(parser.parseText(query), Result(List(expected)))
@@ -1104,7 +1137,8 @@ final class ParserSuite extends CatsEffectSuite {
         Nil,
         Nil,
         List(Field(None, Name("likeStory"), Nil, Nil, Nil, Some((1, 31)))),
-        Some("Like a story"))
+        Some("Like a story"),
+        location = Some((1, 20)))
 
     assertEquals(parser.parseText(query), Result(List(expected)))
   }
@@ -1130,10 +1164,12 @@ final class ParserSuite extends CatsEffectSuite {
             Named(Name("Int")),
             None,
             Nil,
-            Some("the id to fetch"))),
+            Some("the id to fetch"),
+            location = Some((5, 9)))),
         Nil,
         List(Field(None, Name("x"), Nil, Nil, Nil, Some((7, 9)))),
-        Some("Fetch x")
+        Some("Fetch x"),
+        location = Some((3, 7))
       )
 
     assertEquals(parser.parseText(query), Result(List(expected)))
@@ -1159,8 +1195,9 @@ final class ParserSuite extends CatsEffectSuite {
               Name("x"),
               Nil,
               Nil,
-              List(FragmentSpread(Name("frag"), Nil)),
-              Some((2, 15))))),
+              List(FragmentSpread(Name("frag"), Nil, Some((2, 19)))),
+              Some((2, 15)))),
+          location = Some((2, 7))),
         FragmentDefinition(
           Name("frag"),
           Named(Name("X")),

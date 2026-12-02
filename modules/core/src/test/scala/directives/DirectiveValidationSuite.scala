@@ -263,22 +263,22 @@ final class DirectiveValidationSuite extends CatsEffectSuite {
   test("Query with invalidly located directives") {
     val problems =
       Chain(
-        Problem("Directive 'onField' is not allowed on VARIABLE_DEFINITION"),
-        Problem("Directive 'onField' is not allowed on QUERY"),
-        Problem("Directive 'onQuery' is not allowed on FIELD"),
-        Problem("Directive 'onField' is not allowed on FRAGMENT_SPREAD"),
-        Problem("Directive 'onField' is not allowed on INLINE_FRAGMENT"),
-        Problem("Directive 'onQuery' is not allowed on FIELD"),
+        Problem("Directive 'onField' is not allowed on VARIABLE_DEFINITION", List((1, 8))),
+        Problem("Directive 'onField' is not allowed on QUERY", List((1, 1))),
+        Problem("Directive 'onQuery' is not allowed on FIELD", List((2, 3))),
+        Problem("Directive 'onField' is not allowed on FRAGMENT_SPREAD", List((3, 5))),
+        Problem("Directive 'onField' is not allowed on INLINE_FRAGMENT", List((4, 5))),
+        Problem("Directive 'onQuery' is not allowed on FIELD", List((5, 7))),
         Problem("Directive 'onField' is not allowed on FRAGMENT_DEFINITION"),
-        Problem("Directive 'onQuery' is not allowed on FIELD"),
-        Problem("Directive 'onField' is not allowed on MUTATION"),
-        Problem("Directive 'onQuery' is not allowed on FIELD"),
+        Problem("Directive 'onQuery' is not allowed on FIELD", List((19, 3))),
+        Problem("Directive 'onField' is not allowed on MUTATION", List((10, 1))),
+        Problem("Directive 'onQuery' is not allowed on FIELD", List((11, 3))),
         Problem("Directive 'onField' is not allowed on FRAGMENT_DEFINITION"),
-        Problem("Directive 'onQuery' is not allowed on FIELD"),
-        Problem("Directive 'onField' is not allowed on SUBSCRIPTION"),
-        Problem("Directive 'onQuery' is not allowed on FIELD"),
+        Problem("Directive 'onQuery' is not allowed on FIELD", List((19, 3))),
+        Problem("Directive 'onField' is not allowed on SUBSCRIPTION", List((14, 1))),
+        Problem("Directive 'onQuery' is not allowed on FIELD", List((15, 3))),
         Problem("Directive 'onField' is not allowed on FRAGMENT_DEFINITION"),
-        Problem("Directive 'onQuery' is not allowed on FIELD")
+        Problem("Directive 'onQuery' is not allowed on FIELD", List((19, 3)))
       )
 
     val query =
@@ -313,11 +313,15 @@ final class DirectiveValidationSuite extends CatsEffectSuite {
   test("Query with invalid directive arguments") {
     val problems =
       Chain(
-        Problem("""Expected Int found '"foo"' for 'i' in directive withArg"""),
-        Problem("""Unknown argument(s) 'x' in directive withArg"""),
-        Problem("""Value of type Int required for 'i' in directive withRequiredArg"""),
-        Problem("""Expected Int found '"foo"' for 'i' in directive withRequiredArg"""),
-        Problem("""Unknown argument(s) 'x' in directive withRequiredArg""")
+        Problem("""Expected Int found '"foo"' for 'i' in directive withArg""", List((5, 5))),
+        Problem("""Unknown argument(s) 'x' in directive withArg""", List((6, 5))),
+        Problem(
+          """Value of type Int required for 'i' in directive withRequiredArg""",
+          List((8, 5))),
+        Problem(
+          """Expected Int found '"foo"' for 'i' in directive withRequiredArg""",
+          List((9, 5))),
+        Problem("""Unknown argument(s) 'x' in directive withRequiredArg""", List((10, 5)))
       )
 
     val query =

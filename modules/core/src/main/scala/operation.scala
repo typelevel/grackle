@@ -23,6 +23,12 @@ sealed trait UntypedOperation {
   val query: Query
   val variables: UntypedVarDefs
   val directives: List[Directive]
+
+  /**
+   * The source location of this operation, if it is known
+   */
+  val location: Option[(Int, Int)]
+
   def rootTpe(schema: Schema): Result[NamedType] =
     this match {
       case _: UntypedOperation.UntypedQuery => schema.queryType.success
@@ -37,19 +43,22 @@ object UntypedOperation {
       name: Option[String],
       query: Query,
       variables: UntypedVarDefs,
-      directives: List[Directive]
+      directives: List[Directive],
+      location: Option[(Int, Int)] = None
   ) extends UntypedOperation
   case class UntypedMutation(
       name: Option[String],
       query: Query,
       variables: UntypedVarDefs,
-      directives: List[Directive]
+      directives: List[Directive],
+      location: Option[(Int, Int)] = None
   ) extends UntypedOperation
   case class UntypedSubscription(
       name: Option[String],
       query: Query,
       variables: UntypedVarDefs,
-      directives: List[Directive]
+      directives: List[Directive],
+      location: Option[(Int, Int)] = None
   ) extends UntypedOperation
 }
 

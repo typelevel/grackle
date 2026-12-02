@@ -49,7 +49,8 @@ object Ast {
         variables: List[VariableDefinition],
         directives: List[Directive],
         selectionSet: List[Selection],
-        description: Option[String] = None
+        description: Option[String] = None,
+        location: Option[(Int, Int)] = None
     ) extends OperationDefinition
 
   }
@@ -72,13 +73,15 @@ object Ast {
 
     case class FragmentSpread(
         name: Name,
-        directives: List[Directive]
+        directives: List[Directive],
+        location: Option[(Int, Int)] = None
     ) extends Selection
 
     case class InlineFragment(
         typeCondition: Option[Type],
         directives: List[Directive],
-        selectionSet: List[Selection]
+        selectionSet: List[Selection],
+        location: Option[(Int, Int)] = None
     ) extends Selection
 
   }
@@ -96,7 +99,8 @@ object Ast {
       tpe: Type,
       defaultValue: Option[Value],
       directives: List[Directive],
-      description: Option[String] = None
+      description: Option[String] = None,
+      location: Option[(Int, Int)] = None
   )
 
   sealed trait Value

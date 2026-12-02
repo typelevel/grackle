@@ -291,7 +291,9 @@ final class SkipIncludeSuite extends CatsEffectSuite {
 
     val compiled = SkipIncludeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure("Directive 'skip' may not occur more than once"))
+    assertEquals(
+      compiled,
+      Result.failure(Problem("Directive 'skip' may not occur more than once", List((3, 9)))))
   }
 
   test("repeated include on the same selection is rejected") {
@@ -303,7 +305,9 @@ final class SkipIncludeSuite extends CatsEffectSuite {
 
     val compiled = SkipIncludeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure("Directive 'include' may not occur more than once"))
+    assertEquals(
+      compiled,
+      Result.failure(Problem("Directive 'include' may not occur more than once", List((3, 9)))))
   }
 }
 

@@ -73,7 +73,8 @@ final class AttributesSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "No field 'tagCountVA' for type Item"
+            "message" : "No field 'tagCountVA' for type Item",
+            "locations" : [ { "line" : 5, "column" : 11 } ]
           }
         ]
       }
@@ -98,7 +99,8 @@ final class AttributesSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "No field 'tagCountCA' for type Item"
+            "message" : "No field 'tagCountCA' for type Item",
+            "locations" : [ { "line" : 5, "column" : 11 } ]
           }
         ]
       }
