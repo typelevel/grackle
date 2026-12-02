@@ -18,7 +18,7 @@ package grackle
 import scala.util.matching.Regex
 
 import cats.implicits.*
-import cats.parse.{Parser, Parser0}
+import cats.parse.{Caret, Parser, Parser0}
 import cats.parse.Numbers.*
 import cats.parse.Parser.*
 import cats.parse.Rfc5234.{cr, crlf, digit, hexdig, lf}
@@ -316,10 +316,13 @@ object GraphQLParser {
       SelectionSet.map(Ast.OperationDefinition.QueryShorthand.apply)
 
     lazy val operation: Parser[Option[String] => Ast.OperationDefinition.Operation] =
-      (OperationType ~ Name.? ~ VariableDefinitions.? ~ Directives ~ SelectionSet).map {
-        case ((((op, name), vars), dirs), sels) =>
-          Ast.OperationDefinition.Operation(op, name, vars.orEmpty, dirs, sels, _)
-      }
+      (caret.with1 ~ OperationType ~ Name.? ~ VariableDefinitions.? ~ Directives ~ SelectionSet)
+        .map {
+          case (((((pos, op), name), vars), dirs), sels) =>
+            Ast
+              .OperationDefinition
+              .Operation(op, name, vars.orEmpty, dirs, sels, _, Some(location(pos)))
+        }
 
     lazy val OperationType: Parser[Ast.OperationType] =
       keyword("query").as(Ast.OperationType.Query) |
@@ -329,35 +332,31 @@ object GraphQLParser {
     lazy val Alias: Parser[Ast.Name] =
       Name <* punctuation(":")
 
-    lazy val FragmentSpread: Parser[Ast.Selection.FragmentSpread] =
+    lazy val FragmentSpread: Parser[Option[(Int, Int)] => Ast.Selection.FragmentSpread] =
       (FragmentName ~ Directives).map {
-        case (name, dirs) => Ast.Selection.FragmentSpread.apply(name, dirs)
+        case (name, dirs) => Ast.Selection.FragmentSpread(name, dirs, _)
       }
+
+    // The caret counts lines and columns from zero, the specification from one.
+    def location(pos: Caret): (Int, Int) = (pos.line + 1, pos.col + 1)
 
     def Field(n: Int): Parser[Ast.Selection.Field] =
       (caret.with1 ~
         (Alias.backtrack.?.with1 ~ Name ~ Arguments.? ~ Directives ~ SelectionSetN(n).?)).map {
         case (pos, ((((alias, name), args), dirs), sel)) =>
-          Ast
-            .Selection
-            .Field(
-              alias,
-              name,
-              args.orEmpty,
-              dirs,
-              sel.orEmpty,
-              // The caret counts lines and columns from zero, the specification from one.
-              Some((pos.line + 1, pos.col + 1)))
+          Ast.Selection.Field(alias, name, args.orEmpty, dirs, sel.orEmpty, Some(location(pos)))
       }
 
-    def InlineFragment(n: Int): Parser[Ast.Selection.InlineFragment] =
+    def InlineFragment(n: Int): Parser[Option[(Int, Int)] => Ast.Selection.InlineFragment] =
       ((TypeCondition.backtrack.? ~ Directives).with1 ~ SelectionSetN(n)).map {
-        case ((cond, dirs), sel) => Ast.Selection.InlineFragment(cond, dirs, sel)
+        case ((cond, dirs), sel) => Ast.Selection.InlineFragment(cond, dirs, sel, _)
       }
 
     def Selection(n: Int): Parser[Ast.Selection] =
       Field(n) |
-        (punctuation("...") *> (InlineFragment(n) | FragmentSpread))
+        (caret.with1 ~ (punctuation("...") *> (InlineFragment(n) | FragmentSpread))).map {
+          case (pos, frag) => frag(Some(location(pos)))
+        }
 
     lazy val SelectionSet: Parser[List[Ast.Selection]] =
       SelectionSetN(maxSelectionDepth)
@@ -448,10 +447,16 @@ object GraphQLParser {
       parens(VariableDefinition.rep0)
 
     lazy val VariableDefinition: Parser[Ast.VariableDefinition] =
-      (Description.?.with1 ~ (Variable <* punctuation(
+      (Description.?.with1 ~ ((caret.with1 ~ Variable) <* punctuation(
         ":")) ~ Type ~ DefaultValue.? ~ Directives.?).map {
-        case ((((desc, v), tpe), dv), dirs) =>
-          Ast.VariableDefinition(v.name, tpe, dv, dirs.getOrElse(Nil), desc.map(_.value))
+        case ((((desc, (pos, v)), tpe), dv), dirs) =>
+          Ast.VariableDefinition(
+            v.name,
+            tpe,
+            dv,
+            dirs.getOrElse(Nil),
+            desc.map(_.value),
+            Some(location(pos)))
       }
 
     lazy val Variable: Parser[Ast.Value.Variable] =

@@ -465,7 +465,8 @@ trait SqlMovieSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "No field 'isLong' for type Movie"
+            "message" : "No field 'isLong' for type Movie",
+            "locations" : [ { "line" : 5, "column" : 11 } ]
           }
         ]
       }

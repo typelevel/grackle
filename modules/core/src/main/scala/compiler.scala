@@ -103,7 +103,7 @@ object QueryParser {
      * GraphQL errors and warnings are accumulated in the result.
      */
     def parseOperation(op: Operation): Result[UntypedOperation] = {
-      val Operation(opType, name, vds, dirs0, sels, _) = op
+      val Operation(opType, name, vds, dirs0, sels, _, location) = op
       for {
         vs <- parseVariableDefinitions(vds)
         q <- parseSelections(sels)
@@ -111,9 +111,9 @@ object QueryParser {
       } yield {
         val name0 = name.map(_.value)
         opType match {
-          case OperationType.Query => UntypedQuery(name0, q, vs, dirs)
-          case OperationType.Mutation => UntypedMutation(name0, q, vs, dirs)
-          case OperationType.Subscription => UntypedSubscription(name0, q, vs, dirs)
+          case OperationType.Query => UntypedQuery(name0, q, vs, dirs, location)
+          case OperationType.Mutation => UntypedMutation(name0, q, vs, dirs, location)
+          case OperationType.Subscription => UntypedSubscription(name0, q, vs, dirs, location)
         }
       }
     }
@@ -125,11 +125,11 @@ object QueryParser {
      */
     def parseVariableDefinitions(vds: List[VariableDefinition]): Result[List[UntypedVarDef]] =
       vds.traverse {
-        case VariableDefinition(Name(nme), tpe, dv0, dirs0, _) =>
+        case VariableDefinition(Name(nme), tpe, dv0, dirs0, _, location) =>
           for {
             dv <- dv0.traverse(Value.fromAst)
             dirs <- parseDirectives(dirs0)
-          } yield UntypedVarDef(nme, tpe, dv, dirs)
+          } yield UntypedVarDef(nme, tpe, dv, dirs, location)
       }
 
     /**
@@ -168,16 +168,16 @@ object QueryParser {
           UntypedSelect(nme, alias0, args0, dirs, child, location)
         }
 
-      case FragmentSpread(Name(name), directives) =>
+      case FragmentSpread(Name(name), directives, location) =>
         for {
           dirs <- parseDirectives(directives)
-        } yield UntypedFragmentSpread(name, dirs)
+        } yield UntypedFragmentSpread(name, dirs, location)
 
-      case InlineFragment(typeCondition, directives, sels) =>
+      case InlineFragment(typeCondition, directives, sels, location) =>
         for {
           dirs <- parseDirectives(directives)
           sels0 <- parseSelections(sels)
-        } yield UntypedInlineFragment(typeCondition.map(_.name), dirs, sels0)
+        } yield UntypedInlineFragment(typeCondition.map(_.name), dirs, sels0, location)
     }
 
     /**
@@ -355,23 +355,28 @@ object VariableUsage {
           else None
         }
 
+      // `problems`, reported at `location` unless they have a location already
+      def at(location: Option[(Int, Int)])(problems: List[Problem]): List[Problem] =
+        problems.map(_.atLocations(location.toList))
+
       def loop(query: Query, tpe: Type): List[Problem] =
         query match {
-          case UntypedSelect(nme, _, args, dirs, child, _) =>
-            val dirProblems = checkDirectives(dirs)
+          case UntypedSelect(nme, _, args, dirs, child, location) =>
             val named = tpe.underlyingNamed
             // An unknown field is reported by `SelectElaborator`.
+            // Problems of `child` carry their own locations already.
             fieldInfo(named.dealias, nme) match {
-              case None => dirProblems
+              case None => at(location)(checkDirectives(dirs))
               case Some(field) =>
                 val where = s"field '$nme' of type '${named.name}'"
-                dirProblems ++ checkArgs(args, field.args, where) ++ loop(child, field.tpe)
+                at(location)(checkDirectives(dirs) ++ checkArgs(args, field.args, where)) ++
+                  loop(child, field.tpe)
             }
-          case UntypedFragmentSpread(_, dirs) =>
-            checkDirectives(dirs)
-          case UntypedInlineFragment(tpnme, dirs, child) =>
+          case UntypedFragmentSpread(_, dirs, location) =>
+            at(location)(checkDirectives(dirs))
+          case UntypedInlineFragment(tpnme, dirs, child, location) =>
             val childTpe = tpnme.flatMap(schema.definition).getOrElse(tpe)
-            checkDirectives(dirs) ++ loop(child, childTpe)
+            at(location)(checkDirectives(dirs)) ++ loop(child, childTpe)
           case Group(children) => children.flatMap(loop(_, tpe))
           // Other query algebra nodes appear only after elaboration.
           case _ => Nil
@@ -519,7 +524,7 @@ class QueryCompiler(
    */
   def compileVarDefs(untypedVarDefs: UntypedVarDefs): Result[VarDefs] =
     untypedVarDefs.traverse {
-      case UntypedVarDef(name, untypedTpe, default, dirs) =>
+      case UntypedVarDef(name, untypedTpe, default, dirs, _) =>
         compileType(untypedTpe).map(tpe => InputValue(name, None, tpe, default, dirs))
     }
 
@@ -580,6 +585,12 @@ class QueryCompiler(
   }
 
   /**
+   * The source locations `locations`, without duplicates and in document order
+   */
+  private def inDocumentOrder(locations: List[(Int, Int)]): List[(Int, Int)] =
+    locations.distinct.sorted
+
+  /**
    * Validates the variables and fragments of the operations `ops`, whose fragments are `frags`.
    *
    * Reports duplicate, cyclic and undefined fragments and undefined variables, and, if
@@ -601,8 +612,12 @@ class QueryCompiler(
     if (duplicateFrags.nonEmpty)
       duplicateFrags.toList.map(nme => Problem(s"Fragment '$nme' is defined more than once"))
     else {
-      val fragRefs: Map[String, (Set[String], Set[String])] =
+      val fragRefs: Map[String, (Set[String], Map[String, List[(Int, Int)]])] =
         frags.map { frag => (frag.name, collectQueryRefs(frag.child)) }.toMap
+
+      // The source locations of the spreads of `frag` in the fragment `from`
+      def spreadLocations(from: String, frag: String): List[(Int, Int)] =
+        fragRefs.get(from).flatMap(_._2.get(frag)).getOrElse(Nil)
 
       // Find a fragment which is reachable from itself, if any.
       //
@@ -612,24 +627,27 @@ class QueryCompiler(
       // references have been explored in full without discovering a cycle. Reaching an
       // `InProgress` fragment again is a cycle; reaching a `Done` fragment again isn't, because
       // it is merely reachable by more than one route.
-      def findCycle: Option[String] = {
+      //
+      // A cycle is yielded as the fragment which contains the spread that closes it, paired
+      // with the fragment which that spread refers to.
+      def findCycle: Option[(String, String)] = {
         sealed trait Visit
         case object InProgress extends Visit
         case object Done extends Visit
 
         def refs(frag: String): List[String] =
-          fragRefs.get(frag).map(_._2.toList).getOrElse(Nil)
+          fragRefs.get(frag).map(_._2.keys.toList).getOrElse(Nil)
 
         @tailrec
         def visit(
             inProgress: List[(String, List[String])],
-            seen: Map[String, Visit]): Either[String, Map[String, Visit]] =
+            seen: Map[String, Visit]): Either[(String, String), Map[String, Visit]] =
           inProgress match {
             case Nil => Right(seen)
             case (frag, Nil) :: rest => visit(rest, seen.updated(frag, Done))
             case (frag, ref :: pending) :: rest =>
               seen.get(ref) match {
-                case Some(InProgress) => Left(ref)
+                case Some(InProgress) => Left((frag, ref))
                 case Some(Done) => visit((frag, pending) :: rest, seen)
                 case None =>
                   visit(
@@ -639,7 +657,8 @@ class QueryCompiler(
           }
 
         uniqueFrags
-          .foldLeft(Right(Map.empty[String, Visit]): Either[String, Map[String, Visit]]) {
+          .foldLeft(
+            Right(Map.empty[String, Visit]): Either[(String, String), Map[String, Visit]]) {
             (acc, frag) =>
               acc.flatMap { seen =>
                 if (seen.contains(frag)) Right(seen)
@@ -651,7 +670,11 @@ class QueryCompiler(
       }
 
       findCycle match {
-        case Some(from) => List(Problem(s"Fragment cycle starting from '$from'"))
+        case Some((closing, from)) =>
+          List(
+            Problem(
+              s"Fragment cycle starting from '$from'",
+              inDocumentOrder(spreadLocations(closing, from))))
         case _ =>
           def validateOp(
               op: UntypedOperation,
@@ -673,12 +696,12 @@ class QueryCompiler(
                       case None =>
                         closeRefs(tl, seenVars, seenFrags + hd)
                       case Some((v, f)) =>
-                        closeRefs(f.toList ::: tl, seenVars ++ v, seenFrags + hd)
+                        closeRefs(f.keys.toList ::: tl, seenVars ++ v, seenFrags + hd)
                     }
                   }
               }
 
-            val (qv, qf) = closeRefs(dqf.toList, dqv, Set.empty)
+            val (qv, qf) = closeRefs(dqf.keys.toList, dqv, Set.empty)
 
             val varProblems =
               if (qv == pendingVars) Nil
@@ -691,10 +714,9 @@ class QueryCompiler(
                 val unusedProblems =
                   if (!reportUnused) Nil
                   else
-                    pendingVars
-                      .diff(qv)
-                      .toList
-                      .map(nme => Problem(s"Variable '$nme' is unused"))
+                    op.variables
+                      .filterNot(v => qv.contains(v.name))
+                      .map(v => Problem(s"Variable '${v.name}' is unused", v.location.toList))
 
                 undefinedProblems ++ unusedProblems
               }
@@ -703,8 +725,16 @@ class QueryCompiler(
               if (qf.subsetOf(uniqueFrags)) Nil
               else {
                 val undefined = qf.diff(uniqueFrags)
+                // The spreads of an undefined fragment, in the operation and in the
+                // fragments which it reaches
+                def undefinedLocations(nme: String): List[(Int, Int)] =
+                  inDocumentOrder(
+                    dqf.getOrElse(nme, Nil) ++ qf.toList.flatMap(spreadLocations(_, nme)))
                 val undefinedProblems =
-                  undefined.toList.map(nme => Problem(s"Fragment '$nme' is undefined"))
+                  undefined
+                    .toList
+                    .map(nme =>
+                      Problem(s"Fragment '$nme' is undefined", undefinedLocations(nme)))
                 undefinedProblems
               }
 
@@ -814,6 +844,10 @@ class QueryCompiler(
         }
       }
 
+      // The source locations of `sels`, in document order
+      def locationsOf(sels: List[UntypedSelect]): List[(Int, Int)] =
+        inDocumentOrder(sels.flatMap(_.location))
+
       // Checks that the supplied queries are mergeable
       def validateQueries(queries: List[(NamedType, Query)]): List[Problem] = {
         val sels = collectSelects(queries)
@@ -826,35 +860,55 @@ class QueryCompiler(
                 if (sels.sizeCompare(1) <= 0) Nil
                 else {
                   val allTypes = sels.map(_._1.dealias).distinct
-                  allTypes.flatMap { tpe =>
-                    val conflictSet = sels.collect {
-                      case (ntpe, sel) if ntpe <:< tpe || tpe <:< ntpe => sel
+                  val conflicts = allTypes.flatMap { tpe =>
+                    val conflictSet = sels.filter {
+                      case (ntpe, _) => ntpe <:< tpe || tpe <:< ntpe
                     }
+                    // The fields of `conflictSet` which must merge with a field of it that
+                    // `differ` from them. Two fields of sibling types can differ.
+                    def conflicting(differ: (UntypedSelect, UntypedSelect) => Boolean)
+                        : List[UntypedSelect] =
+                      conflictSet.collect {
+                        case (t0, s0) if conflictSet.exists {
+                              case (t1, s1) => (t0 <:< t1 || t1 <:< t0) && differ(s0, s1)
+                            } =>
+                          s0
+                      }
+
                     if (conflictSet.sizeCompare(1) <= 0) Nil
                     else {
-                      val first = conflictSet.head
-                      val noNameConflicts = conflictSet.forall(_.name == first.name)
-                      val noArgConflicts = conflictSet.forall(_.args == first.args)
+                      val fields = conflictSet.map(_._2)
+                      val first = fields.head
+                      val noNameConflicts = fields.forall(_.name == first.name)
+                      val noArgConflicts = fields.forall(_.args == first.args)
                       if (noNameConflicts && noArgConflicts) Nil
                       else {
-                        val nameProblems =
+                        val nameConflict =
                           if (noNameConflicts) Nil
                           else
-                            List(Problem(
-                              s"Cannot merge fields with alias '$resultName' and names ${conflictSet.map(s => s"'${s.name}'").distinct.mkString(", ")}"))
-                        val argProblems =
+                            List(
+                              s"Cannot merge fields with alias '$resultName' and names ${fields.map(s => s"'${s.name}'").distinct.mkString(", ")}" ->
+                                conflicting(_.name != _.name))
+                        val argConflict =
                           if (noArgConflicts) Nil
                           else
-                            List(Problem(
-                              s"Cannot merge fields named '$resultName' with different arguments"))
-                        nameProblems ::: argProblems
+                            List(
+                              s"Cannot merge fields named '$resultName' with different arguments" ->
+                                conflicting(_.args != _.args))
+                        nameConflict ::: argConflict
                       }
                     }
+                  }
+                  // Overlapping conflict sets can report one conflict more than once, so each
+                  // conflict is reported once, at the locations of all of its fields.
+                  val conflictsByMessage = conflicts.groupMap(_._1)(_._2)
+                  conflicts.map(_._1).distinct.map { msg =>
+                    Problem(msg, locationsOf(conflictsByMessage(msg).flatten))
                   }
                 }
             }
 
-        if (mergeProblems.nonEmpty) mergeProblems.toList.distinct
+        if (mergeProblems.nonEmpty) mergeProblems
         else
           grouped.flatMap {
             case (resultName, sels) =>
@@ -862,20 +916,24 @@ class QueryCompiler(
                 case (tpe, q) =>
                   q.name match {
                     case "__typename" => Nil
-                    case "__type" => List((Introspection.__TypeType, q.child))
-                    case "__schema" => List((Introspection.__SchemaType, q.child))
+                    case "__type" => List((Introspection.__TypeType, q))
+                    case "__schema" => List((Introspection.__SchemaType, q))
                     case _ =>
                       (for {
                         ctpe <- tpe.field(q.name)
-                      } yield (ctpe, q.child)).toList
-                  } // Undefined fields and bogus subselection sets will be reported later
+                      } yield (ctpe, q)).toList
+                  }
+                // Undefined fields and bogus subselection sets will be reported later
               }
-              val (ctpes, cqs) = children.unzip
+              val (ctpes, csels) = children.unzip
               checkShapes(ctpes, resultName) match {
-                case Left(ps) => ps
+                // only the selections which have a type are part of a shape conflict
+                case Left(ps) =>
+                  val locations = locationsOf(csels)
+                  ps.map(_.atLocations(locations))
                 case Right(Nil) => Nil
                 case Right(ctpes) if ctpes.head.isLeaf => Nil
-                case Right(ctpes) => validateQueries(ctpes.zip(cqs))
+                case Right(ctpes) => validateQueries(ctpes.zip(csels.map(_.child)))
               }
           }.toList
       }
@@ -982,12 +1040,12 @@ class QueryCompiler(
                   checked(extent.grow(1 + bindingsSize(args) + directivesSize(dirs)), memo0)
               }
 
-            case UntypedInlineFragment(_, dirs, child) =>
+            case UntypedInlineFragment(_, dirs, child, _) =>
               measure(child, depth + 1, spreadDepth, memo).flatMap {
                 case (extent, memo0) => checked(extent.grow(1 + directivesSize(dirs)), memo0)
               }
 
-            case UntypedFragmentSpread(nme, dirs) =>
+            case UntypedFragmentSpread(nme, dirs, _) =>
               (memo.get(nme), fragMap.get(nme)) match {
                 case (Some(rel), _) =>
                   checked(
@@ -1192,10 +1250,12 @@ object QueryCompiler {
   }
 
   /**
-   * The names of the variables and of the fragments which `query` refers to directly.
+   * The names of the variables and of the fragments which `query` refers to directly. Each
+   * fragment is paired with the source locations of its spreads in `query`.
    */
-  private[grackle] def collectQueryRefs(query: Query): (Set[String], Set[String]) = {
-    val noRefs = (Set.empty[String], Set.empty[String])
+  private[grackle] def collectQueryRefs(
+      query: Query): (Set[String], Map[String, List[(Int, Int)]]) = {
+    val noRefs = (Set.empty[String], Map.empty[String, List[(Int, Int)]])
 
     def argRefs(args: List[Binding]): Set[String] =
       args.foldMap(arg => collectValueRefs(arg.value))
@@ -1203,13 +1263,13 @@ object QueryCompiler {
     def dirRefs(dirs: List[Directive]): Set[String] =
       dirs.foldMap(dir => argRefs(dir.args))
 
-    def loop(q: Query): (Set[String], Set[String]) = q match {
+    def loop(q: Query): (Set[String], Map[String, List[(Int, Int)]]) = q match {
       case UntypedSelect(_, _, args, dirs, child, _) =>
-        (argRefs(args) ++ dirRefs(dirs), Set.empty[String]) |+| loop(child)
-      case UntypedFragmentSpread(nme, dirs) =>
-        (dirRefs(dirs), Set(nme))
-      case UntypedInlineFragment(_, dirs, child) =>
-        (dirRefs(dirs), Set.empty[String]) |+| loop(child)
+        loop(child).leftMap(argRefs(args) ++ dirRefs(dirs) ++ _)
+      case UntypedFragmentSpread(nme, dirs, location) =>
+        (dirRefs(dirs), Map(nme -> location.toList))
+      case UntypedInlineFragment(_, dirs, child, _) =>
+        loop(child).leftMap(dirRefs(dirs) ++ _)
       case Group(children) => children.foldMap(loop)
       case Select(_, _, child, _) => loop(child)
       case Narrow(_, child) => loop(child)
@@ -1244,7 +1304,8 @@ object QueryCompiler {
   /**
    * The names of the fragments which `query` spreads directly.
    */
-  private[grackle] def fragmentSpreads(query: Query): Set[String] = collectQueryRefs(query)._2
+  private[grackle] def fragmentSpreads(query: Query): Set[String] =
+    collectQueryRefs(query)._2.keySet
 
   @tailrec
   private def hasTransformCursor(query: Query): Boolean =
@@ -1279,6 +1340,12 @@ object QueryCompiler {
     def unit: Elab[Unit] = StateT.pure(())
     def pure[T](t: T): Elab[T] = StateT.pure(t)
     def liftR[T](rt: Result[T]): Elab[T] = StateT.liftF(rt)
+
+    /**
+     * Gives each problem of `elab` that has no location the supplied location.
+     */
+    def atLocation[T](location: Option[(Int, Int)])(elab: Elab[T]): Elab[T] =
+      location.fold(elab)(loc => elab.transformF(_.atLocations(List(loc))))
 
     /**
      * The scheam of the query being elaborated
@@ -1526,11 +1593,11 @@ object QueryCompiler {
      */
     def transform(query: Query): Elab[Query] =
       query match {
-        case s @ UntypedSelect(fieldName, alias, _, _, child, _) =>
-          transformSelect(fieldName, alias, child).map(ec => s.copy(child = ec))
+        case s @ UntypedSelect(fieldName, alias, _, _, child, location) =>
+          transformSelect(fieldName, alias, child, location).map(ec => s.copy(child = ec))
 
-        case s @ Select(fieldName, alias, child, _) =>
-          transformSelect(fieldName, alias, child).map(ec => s.copy(child = ec))
+        case s @ Select(fieldName, alias, child, location) =>
+          transformSelect(fieldName, alias, child, location).map(ec => s.copy(child = ec))
 
         case n @ Narrow(subtpe, child) =>
           for {
@@ -1540,18 +1607,19 @@ object QueryCompiler {
             _ <- Elab.pop
           } yield n.copy(child = ec)
 
-        case f @ UntypedFragmentSpread(_, _) => Elab.pure(f)
-        case i @ UntypedInlineFragment(None, _, child) =>
+        case f @ UntypedFragmentSpread(_, _, _) => Elab.pure(f)
+        case i @ UntypedInlineFragment(None, _, child, _) =>
           transform(child).map(ec => i.copy(child = ec))
-        case i @ UntypedInlineFragment(Some(tpnme), _, child) =>
+        case i @ UntypedInlineFragment(Some(tpnme), _, child, location) =>
           for {
             s <- Elab.schema
             c <- Elab.context
-            subtpe <- Elab.liftR(
-              Result.fromOption(
-                s.definition(tpnme).orElse(Introspection.schema.definition(tpnme)),
-                s"Unknown type '$tpnme' in type condition of inline fragment"
-              ))
+            subtpe <- Elab.atLocation(location)(
+              Elab.liftR(
+                Result.fromOption(
+                  s.definition(tpnme).orElse(Introspection.schema.definition(tpnme)),
+                  s"Unknown type '$tpnme' in type condition of inline fragment"
+                )))
             _ <- Elab.push(c.asType(subtpe), child)
             ec <- transform(child)
             _ <- Elab.pop
@@ -1629,10 +1697,14 @@ object QueryCompiler {
         case Empty => Elab.pure(Empty)
       }
 
-    def transformSelect(fieldName: String, alias: Option[String], child: Query): Elab[Query] =
+    def transformSelect(
+        fieldName: String,
+        alias: Option[String],
+        child: Query,
+        location: Option[(Int, Int)] = None): Elab[Query] =
       for {
         c <- Elab.context
-        _ <- validateSubselection(fieldName, child)
+        _ <- Elab.atLocation(location)(validateSubselection(fieldName, child))
         childCtx <- Elab.liftR(c.forField(fieldName, alias))
         _ <- Elab.push(childCtx, child)
         ec <- transform(child)
@@ -1699,10 +1771,8 @@ object QueryCompiler {
               _,
               _) =>
           (fieldName, level) match {
-            case ("__typename", Disabled) =>
-              Elab.failure("Introspection is disabled")
-            case ("__schema" | "__type", TypenameOnly | Disabled) =>
-              Elab.failure("Introspection is disabled")
+            case ("__typename", Disabled) | ("__schema" | "__type", TypenameOnly | Disabled) =>
+              Elab.failure(Problem("Introspection is disabled", s.location.toList))
             case _ =>
               for {
                 schema <- Elab.schema
@@ -1734,9 +1804,8 @@ object QueryCompiler {
   object VariablesSkipAndFragmentElaborator extends Phase {
     override def transform(query: Query): Elab[Query] =
       query match {
-        case sel @ UntypedSelect(fieldName, alias, args, dirs, child, _) =>
-          isSkipped(dirs).ifM(
-            Elab.pure(Empty),
+        case sel @ UntypedSelect(fieldName, alias, args, dirs, child, location) =>
+          val elabField =
             for {
               _ <- validateSubselection(fieldName, child)
               s <- Elab.schema
@@ -1749,15 +1818,19 @@ object QueryCompiler {
                   s,
                   dirs.filterNot(dir => dir.name == "skip" || dir.name == "include"),
                   vars))
-              _ <- Elab.push(childCtx, child)
-              ec <- transform(child)
-              _ <- Elab.pop
-            } yield sel.copy(args = eArgs, directives = eDirs, child = ec)
-          )
+            } yield (childCtx, eArgs, eDirs)
 
-        case UntypedFragmentSpread(nme, dirs) =>
-          isSkipped(dirs).ifM(
-            Elab.pure(Empty),
+          unlessSkipped(dirs, location)(elabField) {
+            case (childCtx, eArgs, eDirs) =>
+              for {
+                _ <- Elab.push(childCtx, child)
+                ec <- transform(child)
+                _ <- Elab.pop
+              } yield sel.copy(args = eArgs, directives = eDirs, child = ec)
+          }
+
+        case UntypedFragmentSpread(nme, dirs, location) =>
+          val elabSpread =
             for {
               s <- Elab.schema
               c <- Elab.context
@@ -1769,17 +1842,14 @@ object QueryCompiler {
               _ <- Elab
                 .failure(s"Fragment '$nme' is not compatible with type '${c.tpe}'")
                 .whenA(!fragmentApplies(s, subtpe, ctpe))
-              _ <- Elab.push(c.asType(subtpe), f.child)
-              ec <- transform(f.child)
-              _ <- Elab.pop
-            } yield
-              if (ctpe <:< subtpe) ec
-              else Narrow(s.uncheckedRef(subtpe), ec)
-          )
+            } yield (s, c, ctpe, subtpe, f.child)
 
-        case UntypedInlineFragment(tpnme0, dirs, child) =>
-          isSkipped(dirs).ifM(
-            Elab.pure(Empty),
+          unlessSkipped(dirs, location)(elabSpread) {
+            case (s, c, ctpe, subtpe, child) => elabFragmentChild(s, c, ctpe, subtpe, child)
+          }
+
+        case UntypedInlineFragment(tpnme0, dirs, child, location) =>
+          val elabFragment =
             for {
               s <- Elab.schema
               c <- Elab.context
@@ -1796,16 +1866,46 @@ object QueryCompiler {
                 .failure(
                   s"Inline fragment with type condition '$subtpe' is not compatible with type '$ctpe'")
                 .whenA(!fragmentApplies(s, subtpe, ctpe))
-              _ <- Elab.push(c.asType(subtpe), child)
-              ec <- transform(child)
-              _ <- Elab.pop
-            } yield
-              if (ctpe <:< subtpe) ec
-              else Narrow(s.uncheckedRef(subtpe), ec)
-          )
+            } yield (s, c, ctpe, subtpe, child)
+
+          unlessSkipped(dirs, location)(elabFragment) {
+            case (s, c, ctpe, subtpe, child) => elabFragmentChild(s, c, ctpe, subtpe, child)
+          }
 
         case _ => super.transform(query)
       }
+
+    /**
+     * `Empty` if `dirs` skip the node at `location`, otherwise elaborates `header` and then
+     * `body` with its result.
+     */
+    def unlessSkipped[A](dirs: List[Directive], location: Option[(Int, Int)])(header: Elab[A])(
+        body: A => Elab[Query]): Elab[Query] =
+      Elab
+        .atLocation(location)(
+          isSkipped(dirs).ifM(Elab.pure(Option.empty[A]), header.map[Option[A]](Some(_))))
+        .flatMap {
+          case None => Elab.pure(Empty)
+          case Some(a) => body(a)
+        }
+
+    /**
+     * Elaborates `child`, the selections of a fragment with type condition `subtpe` which is
+     * spread in context `c` of type `ctpe`, narrowing it if `ctpe` isn't a subtype of `subtpe`.
+     */
+    def elabFragmentChild(
+        s: Schema,
+        c: Context,
+        ctpe: NamedType,
+        subtpe: NamedType,
+        child: Query): Elab[Query] =
+      for {
+        _ <- Elab.push(c.asType(subtpe), child)
+        ec <- transform(child)
+        _ <- Elab.pop
+      } yield
+        if (ctpe <:< subtpe) ec
+        else Narrow(s.uncheckedRef(subtpe), ec)
 
     /**
      * Tests the supplied type condition is satisfied by the supplied context type
@@ -1882,33 +1982,42 @@ object QueryCompiler {
     override def transform(query: Query): Elab[Query] =
       query match {
         case sel @ UntypedSelect(fieldName, resultName, args, dirs, child, _) =>
+          val elabField: Elab[Context] =
+            for {
+              c <- Elab.context
+              s <- Elab.schema
+              childCtx <- Elab.liftR(c.forField(fieldName, resultName))
+              obj = c.tpe.underlyingNamed.dealias
+              field <- obj match {
+                case twf: TypeWithFields =>
+                  Elab.liftR(
+                    twf
+                      .fieldInfo(fieldName)
+                      .toResult(s"No field '$fieldName' for type ${obj.underlying}"))
+                case _ => Elab.failure[Field](s"Type $obj is not an object or interface type")
+              }
+              eArgs <- Elab.liftR(elaborateFieldArgs(obj, field, args))
+              _ <-
+                if (s eq Introspection.schema)
+                  elaborateIntrospection(
+                    Introspection.schema.uncheckedRef(obj),
+                    fieldName,
+                    eArgs)
+                // `__typename` isn't a field of the mapping, so it never reaches `select`
+                else if (obj eq TypenameType) Elab.unit
+                else select(s.uncheckedRef(obj), fieldName, eArgs, dirs)
+            } yield childCtx
+
           for {
-            c <- Elab.context
-            s <- Elab.schema
-            childCtx <- Elab.liftR(c.forField(fieldName, resultName))
-            obj = c.tpe.underlyingNamed.dealias
-            field <- obj match {
-              case twf: TypeWithFields =>
-                Elab.liftR(
-                  twf
-                    .fieldInfo(fieldName)
-                    .toResult(s"No field '$fieldName' for type ${obj.underlying}"))
-              case _ => Elab.failure(s"Type $obj is not an object or interface type")
-            }
-            eArgs <- Elab.liftR(elaborateFieldArgs(obj, field, args))
-            _ <-
-              if (s eq Introspection.schema)
-                elaborateIntrospection(Introspection.schema.uncheckedRef(obj), fieldName, eArgs)
-              // `__typename` isn't a field of the mapping, so it never reaches `select`
-              else if (obj eq TypenameType) Elab.unit
-              else select(s.uncheckedRef(obj), fieldName, eArgs, dirs)
+            childCtx <- Elab.atLocation(sel.location)(elabField)
             elab <- Elab.transform
             env <- Elab.localEnv
             attrs <- Elab.attributes
             _ <- Elab.push(childCtx, child)
             ec <- transform(child)
             _ <- Elab.pop
-            e2 <- elab(ec)
+            // a child transform registered by `select` raises problems of this field too
+            e2 <- Elab.atLocation(sel.location)(elab(ec))
           } yield {
             val e1 = Select(sel.name, sel.alias, e2, sel.location)
             val e0 =
@@ -2013,8 +2122,7 @@ object QueryCompiler {
             name: String,
             args: List[Binding],
             directives: List[Directive]): Elab[Unit] =
-          if (sel.isDefinedAt((ref, name, args))) sel((ref, name, args))
-          else Elab.unit
+          sel.applyOrElse((ref, name, args), Function.const(Elab.unit))
       }
 
     /**
@@ -2194,12 +2302,12 @@ object QueryCompiler {
           case OrderBy(_, child) => loop(child, depth, width)
           case TransformCursor(_, child) => loop(child, depth, width)
           case Unique(child) => loop(child, depth, width)
-          case UntypedFragmentSpread(nme, _) =>
+          case UntypedFragmentSpread(nme, _, _) =>
             frags.get(nme) match {
               case Some(frag) => loop(frag.child, depth, width)
               case None => (depth, width)
             }
-          case UntypedInlineFragment(_, _, child) => loop(child, depth, width)
+          case UntypedInlineFragment(_, _, child, _) => loop(child, depth, width)
         }
 
       loop(query, 0, 0)

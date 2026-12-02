@@ -310,7 +310,8 @@ final class CirceSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "No field 'hidden' for type Root"
+            "message" : "No field 'hidden' for type Root",
+            "locations" : [ { "line" : 4, "column" : 11 } ]
           }
         ]
       }

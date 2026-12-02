@@ -619,7 +619,11 @@ trait SqlInterfacesSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "Cannot merge fields named 'label' of distinct leaf types Int, String"
+            "message" : "Cannot merge fields named 'label' of distinct leaf types Int, String",
+            "locations" : [
+              { "line" : 9, "column" : 13 },
+              { "line" : 13, "column" : 13 }
+            ]
           }
         ]
       }

@@ -875,7 +875,8 @@ final class FragmentSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "No field 'name' for type Profile"
+            "message" : "No field 'name' for type Profile",
+            "locations" : [ { "line" : 7, "column" : 15 } ]
           }
         ]
       }
@@ -906,7 +907,8 @@ final class FragmentSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "No field 'name' for type Profile"
+            "message" : "No field 'name' for type Profile",
+            "locations" : [ { "line" : 12, "column" : 9 } ]
           }
         ]
       }
@@ -1069,7 +1071,8 @@ final class FragmentSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "Fragment 'friendFields' is undefined"
+            "message" : "Fragment 'friendFields' is undefined",
+            "locations" : [ { "line" : 5, "column" : 13 } ]
           }
         ]
       }
@@ -1272,7 +1275,8 @@ final class FragmentSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "Fragment cycle starting from 'userFields'"
+            "message" : "Fragment cycle starting from 'userFields'",
+            "locations" : [ { "line" : 11, "column" : 11 } ]
           }
         ]
       }
@@ -1310,7 +1314,8 @@ final class FragmentSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "Fragment cycle starting from 'userFields'"
+            "message" : "Fragment cycle starting from 'userFields'",
+            "locations" : [ { "line" : 18, "column" : 11 } ]
           }
         ]
       }
@@ -1355,7 +1360,8 @@ final class FragmentSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "Fragment cycle starting from 'userFields'"
+            "message" : "Fragment cycle starting from 'userFields'",
+            "locations" : [ { "line" : 25, "column" : 11 } ]
           }
         ]
       }
@@ -1400,7 +1406,8 @@ final class FragmentSuite extends CatsEffectSuite {
       {
         "errors" : [
           {
-            "message" : "Fragment cycle starting from 'pageFields'"
+            "message" : "Fragment cycle starting from 'pageFields'",
+            "locations" : [ { "line" : 18, "column" : 11 } ]
           }
         ]
       }

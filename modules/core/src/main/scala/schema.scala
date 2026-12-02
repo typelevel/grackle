@@ -1559,19 +1559,23 @@ object Directive {
       op: UntypedOperation,
       frags: List[UntypedFragment],
       vars: Vars): Result[Unit] = {
+    // The problems of the directives `dirs` at `dirLocation`, reported at the source location
+    // `at`
+    def validateAt(
+        dirLocation: Ast.DirectiveLocation,
+        dirs: List[Directive],
+        at: Option[(Int, Int)]): List[Problem] =
+      validateDirectives(schema, dirLocation, dirs, vars).map(_.atLocations(at.toList))
+
     def queryWarnings(query: Query): List[Problem] = {
       def loop(query: Query): List[Problem] =
         query match {
-          case UntypedSelect(_, _, _, dirs, child, _) =>
-            validateDirectives(schema, Ast.DirectiveLocation.FIELD, dirs, vars) ++ loop(child)
-          case UntypedFragmentSpread(_, dirs) =>
-            validateDirectives(schema, Ast.DirectiveLocation.FRAGMENT_SPREAD, dirs, vars)
-          case UntypedInlineFragment(_, dirs, child) =>
-            validateDirectives(
-              schema,
-              Ast.DirectiveLocation.INLINE_FRAGMENT,
-              dirs,
-              vars) ++ loop(child)
+          case UntypedSelect(_, _, _, dirs, child, location) =>
+            validateAt(Ast.DirectiveLocation.FIELD, dirs, location) ++ loop(child)
+          case UntypedFragmentSpread(_, dirs, location) =>
+            validateAt(Ast.DirectiveLocation.FRAGMENT_SPREAD, dirs, location)
+          case UntypedInlineFragment(_, dirs, child, location) =>
+            validateAt(Ast.DirectiveLocation.INLINE_FRAGMENT, dirs, location) ++ loop(child)
           case Select(_, _, child, _) => loop(child)
           case Group(children) => children.flatMap(loop)
           case Narrow(_, child) => loop(child)
@@ -1602,12 +1606,8 @@ object Directive {
       val varWarnings = op
         .variables
         .flatMap(v =>
-          validateDirectives(
-            schema,
-            Ast.DirectiveLocation.VARIABLE_DEFINITION,
-            v.directives,
-            vars))
-      val opWarnings = validateDirectives(schema, opLocation, op.directives, vars)
+          validateAt(Ast.DirectiveLocation.VARIABLE_DEFINITION, v.directives, v.location))
+      val opWarnings = validateAt(opLocation, op.directives, op.location)
       val childWarnings = queryWarnings(op.query)
       varWarnings ++ opWarnings ++ childWarnings
     }

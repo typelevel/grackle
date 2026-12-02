@@ -215,7 +215,9 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected =
-      Problem("Expected String found '23' for 'arg' in field 'listField' of type 'Query'")
+      Problem(
+        "Expected String found '23' for 'arg' in field 'listField' of type 'Query'",
+        List((3, 9)))
 
     val compiled = InputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
@@ -297,7 +299,9 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected =
-      Problem("Expected Int found '1.5' for 'arg' in field 'field' of type 'Query'")
+      Problem(
+        "Expected Int found '1.5' for 'arg' in field 'field' of type 'Query'",
+        List((3, 9)))
 
     val compiled = InputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
@@ -313,7 +317,9 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected =
-      Problem("Expected Float found '\"foo\"' for 'arg' in field 'floatField' of type 'Query'")
+      Problem(
+        "Expected Float found '\"foo\"' for 'arg' in field 'floatField' of type 'Query'",
+        List((3, 9)))
 
     val compiled = InputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
@@ -433,7 +439,8 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Unknown field(s) 'wibble' for input object value of type InObj in field 'objectField' of type 'Query'")
+      "Unknown field(s) 'wibble' for input object value of type InObj in field 'objectField' of type 'Query'",
+      List((3, 9)))
 
     val compiled = InputValuesMapping.compiler.compile(query, None)
     // println(compiled)
@@ -447,7 +454,8 @@ final class InputValuesSuite extends CatsEffectSuite {
 
     val unknown = names.map(n => s"'$n'").mkString(", ").take(100)
     val expected = Problem(
-      s"Unknown field(s) $unknown... for input object value of type InObj in field 'objectField' of type 'Query'")
+      s"Unknown field(s) $unknown... for input object value of type InObj in field 'objectField' of type 'Query'",
+      List((1, 9)))
 
     val compiled = InputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
@@ -494,7 +502,8 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfField' of type 'Query', but found 'a', 'b'")
+      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfField' of type 'Query', but found 'a', 'b'",
+      List((3, 9)))
 
     val compiled = OneOfInputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
@@ -510,7 +519,8 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Value for member field 'a' must be non-null for OneOfInObj in field 'oneOfField' of type 'Query'")
+      "Value for member field 'a' must be non-null for OneOfInObj in field 'oneOfField' of type 'Query'",
+      List((3, 9)))
 
     val compiled = OneOfInputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
@@ -526,7 +536,8 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfField' of type 'Query'")
+      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfField' of type 'Query'",
+      List((3, 9)))
 
     val compiled = OneOfInputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))
@@ -542,7 +553,8 @@ final class InputValuesSuite extends CatsEffectSuite {
     """
 
     val expected = Problem(
-      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfField' of type 'Query', but found 'a', 'b'")
+      "Exactly one key must be specified for oneOf input object OneOfInObj in field 'oneOfField' of type 'Query', but found 'a', 'b'",
+      List((3, 9)))
 
     val compiled = OneOfInputValuesMapping.compiler.compile(query, None)
     assertEquals(compiled.map(_.query), Result.Failure(NonEmptyChain.one(expected)))

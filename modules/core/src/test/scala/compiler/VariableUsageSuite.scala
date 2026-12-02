@@ -47,6 +47,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
   test("a nullable variable is rejected at a non-null location") {
     assertRejected(
       """query ($v: String) { scalarField(arg: $v) { subfield } }""",
+      (1, 22),
       "Variable '$v' of type 'String' is not compatible with argument 'arg' of type 'String!' in field 'scalarField' of type 'Query'"
     )
   }
@@ -58,6 +59,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
   test("a nullable variable with a null default is rejected at a non-null location") {
     assertRejected(
       """query ($v: String = null) { scalarField(arg: $v) { subfield } }""",
+      (1, 29),
       "Variable '$v' of type 'String' is not compatible with argument 'arg' of type 'String!' in field 'scalarField' of type 'Query'"
     )
   }
@@ -65,6 +67,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
   test("a variable of a different named type is rejected") {
     assertRejected(
       """query ($v: Int!) { scalarField(arg: $v) { subfield } }""",
+      (1, 20),
       "Variable '$v' of type 'Int!' is not compatible with argument 'arg' of type 'String!' in field 'scalarField' of type 'Query'",
       json"""{"v": 1}"""
     )
@@ -73,6 +76,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
   test("a non-list variable is rejected at a list location") {
     assertRejected(
       """query ($v: String!) { listField(arg: $v) { subfield } }""",
+      (1, 23),
       "Variable '$v' of type 'String!' is not compatible with argument 'arg' of type '[String!]!' in field 'listField' of type 'Query'",
       json"""{"v": "a"}"""
     )
@@ -81,6 +85,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
   test("a list variable is rejected at a non-list location") {
     assertRejected(
       """query ($v: [String!]!) { scalarField(arg: $v) { subfield } }""",
+      (1, 26),
       "Variable '$v' of type '[String!]!' is not compatible with argument 'arg' of type 'String!' in field 'scalarField' of type 'Query'",
       json"""{"v": ["a"]}"""
     )
@@ -89,6 +94,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
   test("a nullable item is rejected where a non-null item is expected") {
     assertRejected(
       """query ($v: [String]!) { listField(arg: $v) { subfield } }""",
+      (1, 25),
       "Variable '$v' of type '[String]!' is not compatible with argument 'arg' of type '[String!]!' in field 'listField' of type 'Query'",
       json"""{"v": ["a"]}"""
     )
@@ -107,6 +113,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
 
     assertRejected(
       """query ($v: [Int]!) { nestedListField(arg: $v) { subfield } }""",
+      (1, 22),
       "Variable '$v' of type '[Int]!' is not compatible with argument 'arg' of type '[[Int]]!' in field 'nestedListField' of type 'Query'",
       json"""{"v": [1]}"""
     )
@@ -119,6 +126,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
 
     assertRejected(
       """query ($v: String) { listField(arg: [$v]) { subfield } }""",
+      (1, 22),
       "Variable '$v' of type 'String' is not compatible with an item of argument 'arg' of type 'String!' in field 'listField' of type 'Query'"
     )
   }
@@ -130,6 +138,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
 
     assertRejected(
       """query ($v: String) { objectField(arg: { required: $v }) { subfield } }""",
+      (1, 22),
       "Variable '$v' of type 'String' is not compatible with input field 'required' of type 'String!' in field 'objectField' of type 'Query'"
     )
   }
@@ -142,6 +151,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
     // A value is supplied so that argument coercion succeeds and the usage rule is reached.
     assertRejected(
       """query ($v: Boolean) { scalarField(arg: "a") @skip(if: $v) { subfield } }""",
+      (1, 23),
       "Variable '$v' of type 'Boolean' is not compatible with argument 'if' of type 'Boolean!' in directive 'skip'",
       json"""{"v": true}"""
     )
@@ -153,6 +163,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
         query ($v: String) { ...frag }
         fragment frag on Query { scalarField(arg: $v) { subfield } }
       """,
+      (3, 34),
       "Variable '$v' of type 'String' is not compatible with argument 'arg' of type 'String!' in field 'scalarField' of type 'Query'"
     )
   }
@@ -160,6 +171,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
   test("a variable usage inside an inline fragment is checked") {
     assertRejected(
       """query ($v: String) { ... on Query { scalarField(arg: $v) { subfield } } }""",
+      (1, 37),
       "Variable '$v' of type 'String' is not compatible with argument 'arg' of type 'String!' in field 'scalarField' of type 'Query'"
     )
   }
@@ -193,6 +205,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
 
     assertRejected(
       """query ($v: String) { __type(name: $v) { name } }""",
+      (1, 22),
       "Variable '$v' of type 'String' is not compatible with argument 'name' of type 'String!' in field '__type' of type 'Query'"
     )
   }
@@ -209,6 +222,7 @@ final class VariableUsageSuite extends CatsEffectSuite {
 
     assertRejected(
       """query ($v: [Boolean!]!) { __schema { types { fields(includeDeprecated: $v) { name } } } }""",
+      (1, 46),
       "Variable '$v' of type '[Boolean!]!' is not compatible with argument 'includeDeprecated' of type 'Boolean!' in field 'fields' of type '__Type'",
       json"""{"v": [true]}"""
     )
@@ -287,10 +301,11 @@ final class VariableUsageSuite extends CatsEffectSuite {
 
   def assertRejected(
       query: String,
+      location: (Int, Int),
       message: String,
       vars: Json = json"""{}"""
   )(implicit loc: Location): Unit =
-    assertEquals(compile(query, vars), Result.failure(message))
+    assertEquals(compile(query, vars), Result.failure(Problem(message, List(location))))
 }
 
 object VariableUsageMapping extends TestMapping {

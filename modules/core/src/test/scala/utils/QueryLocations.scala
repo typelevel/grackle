@@ -36,7 +36,10 @@ object QueryLocations {
       case d: Ast.OperationDefinition.QueryShorthand =>
         d.copy(selectionSet = stripSelectionLocations(d.selectionSet))
       case d: Ast.OperationDefinition.Operation =>
-        d.copy(selectionSet = stripSelectionLocations(d.selectionSet))
+        d.copy(
+          variables = d.variables.map(_.copy(location = None)),
+          selectionSet = stripSelectionLocations(d.selectionSet),
+          location = None)
       case d: Ast.FragmentDefinition =>
         d.copy(selectionSet = stripSelectionLocations(d.selectionSet))
       case other => other
@@ -47,8 +50,9 @@ object QueryLocations {
       case s: Ast.Selection.Field =>
         s.copy(selectionSet = stripSelectionLocations(s.selectionSet), location = None)
       case s: Ast.Selection.InlineFragment =>
-        s.copy(selectionSet = stripSelectionLocations(s.selectionSet))
-      case other => other
+        s.copy(selectionSet = stripSelectionLocations(s.selectionSet), location = None)
+      case s: Ast.Selection.FragmentSpread =>
+        s.copy(location = None)
     }
 
 }

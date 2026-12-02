@@ -18,6 +18,7 @@ package compiler
 import cats.data.NonEmptyChain
 import cats.effect.IO
 import cats.implicits._
+import io.circe.literal._
 import munit.CatsEffectSuite
 import utils.QueryLocations._
 
@@ -53,7 +54,7 @@ final class CompilerSuite extends CatsEffectSuite {
         loc(3, 9))
 
     val res = queryParser.parseText(query).map(_._1)
-    assertEquals(res, Result.Success(List(UntypedQuery(None, expected, Nil, Nil))))
+    assertEquals(res, Result.Success(List(UntypedQuery(None, expected, Nil, Nil, loc(2, 7)))))
   }
 
   test("simple mutation") {
@@ -84,7 +85,9 @@ final class CompilerSuite extends CatsEffectSuite {
       )
 
     val res = queryParser.parseText(query).map(_._1)
-    assertEquals(res, Result.Success(List(UntypedMutation(None, expected, Nil, Nil))))
+    assertEquals(
+      res,
+      Result.Success(List(UntypedMutation(None, expected, Nil, Nil, loc(2, 7)))))
   }
 
   test("simple subscription") {
@@ -106,7 +109,9 @@ final class CompilerSuite extends CatsEffectSuite {
         loc(3, 9))
 
     val res = queryParser.parseText(query).map(_._1)
-    assertEquals(res, Result.Success(List(UntypedSubscription(None, expected, Nil, Nil))))
+    assertEquals(
+      res,
+      Result.Success(List(UntypedSubscription(None, expected, Nil, Nil, loc(2, 7)))))
   }
 
   test("simple nested query") {
@@ -139,7 +144,7 @@ final class CompilerSuite extends CatsEffectSuite {
       )
 
     val res = queryParser.parseText(query).map(_._1)
-    assertEquals(res, Result.Success(List(UntypedQuery(None, expected, Nil, Nil))))
+    assertEquals(res, Result.Success(List(UntypedQuery(None, expected, Nil, Nil, loc(2, 7)))))
   }
 
   test("shorthand query") {
@@ -280,7 +285,8 @@ final class CompilerSuite extends CatsEffectSuite {
     val res = queryParser.parseText(query).map(_._1)
     assertEquals(
       res,
-      Result.Success(List(UntypedQuery(Some("IntrospectionQuery"), expected, Nil, Nil))))
+      Result.Success(
+        List(UntypedQuery(Some("IntrospectionQuery"), expected, Nil, Nil, loc(2, 7)))))
   }
 
   test("simple selector elaborated query") {
@@ -322,7 +328,9 @@ final class CompilerSuite extends CatsEffectSuite {
     """
 
     val expected =
-      Problem("Non-leaf field 'character' of Query must have a non-empty subselection set")
+      Problem(
+        "Non-leaf field 'character' of Query must have a non-empty subselection set",
+        List((3, 9)))
 
     val res = AtomicMapping.compiler.compile(query)
 
@@ -338,9 +346,160 @@ final class CompilerSuite extends CatsEffectSuite {
       }
     """
 
-    val expected = Problem("No field 'foo' for type Character")
+    val expected = Problem("No field 'foo' for type Character", List((4, 11)))
 
     val res = AtomicMapping.compiler.compile(query)
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("select elaborator failure has location") {
+    val query = """
+      query {
+        character(id: "1000") {
+          name
+          friends {
+            name
+          }
+        }
+      }
+    """
+
+    val expected = Problem("friends is not available", List((5, 11)))
+
+    val res = FailingSelectMapping.compiler.compile(query)
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("select elaborator failure keeps a location set by the elaborator") {
+    val query = """
+      query {
+        character(id: "1000") {
+          id
+        }
+      }
+    """
+
+    val expected = Problem("id is not available", List((1, 1)))
+
+    val res = FailingSelectMapping.compiler.compile(query)
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("select elaborator child transform failure has location") {
+    val query = """
+      query {
+        character(id: "bogus") {
+          name
+        }
+      }
+    """
+
+    val expected = Problem("Unknown character 'bogus'", List((3, 9)))
+
+    val res = FailingSelectMapping.compiler.compile(query)
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("inline fragment with unknown type condition has location") {
+    val query = """
+      query {
+        character(id: "1000") {
+          ... on Bogus {
+            name
+          }
+        }
+      }
+    """
+
+    val expected =
+      Problem("Unknown type 'Bogus' in type condition of inline fragment", List((4, 11)))
+
+    val res = AtomicMapping.compiler.compile(query)
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("incompatible fragment spread has location") {
+    val query = """
+      query {
+        character(id: "1000") {
+          ...F
+        }
+      }
+      fragment F on Query {
+        character(id: "1000") { name }
+      }
+    """
+
+    val expected =
+      Problem("Fragment 'F' is not compatible with type 'Character?'", List((4, 11)))
+
+    val res = AtomicMapping.compiler.compile(query)
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("invalid variable usage in fragment spread directive has location") {
+    val query = """
+      query ($v: Boolean) {
+        character(id: "1000") {
+          ...F @include(if: $v)
+        }
+      }
+      fragment F on Character { name }
+    """
+
+    val expected = Problem(
+      "Variable '$v' of type 'Boolean' is not compatible with argument 'if' of type 'Boolean!' in directive 'include'",
+      List((4, 11)))
+
+    // A value is supplied so that argument coercion succeeds and the usage rule is reached.
+    val res = AtomicMapping.compiler.compile(query, untypedVars = Some(json"""{"v": true}"""))
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("undefined fragment has the locations of its spreads") {
+    val query = """
+      query {
+        character(id: "1000") {
+          ...A
+          ...B
+        }
+      }
+      fragment A on Character {
+        ...B
+      }
+    """
+
+    val expected = Problem("Fragment 'B' is undefined", List((5, 11), (9, 9)))
+
+    val res = AtomicMapping.compiler.compile(query)
+
+    assertEquals(res, Result.Failure(NonEmptyChain(expected)))
+  }
+
+  test("disabled introspection has a location") {
+    val query = """
+      query {
+        character(id: "1000") {
+          name
+        }
+        __schema {
+          queryType { name }
+        }
+      }
+    """
+
+    val expected = Problem("Introspection is disabled", List((6, 9)))
+
+    val res = AtomicMapping
+      .compiler
+      .compile(query, introspectionLevel = IntrospectionLevel.TypenameOnly)
 
     assertEquals(res, Result.Failure(NonEmptyChain(expected)))
   }
@@ -356,7 +515,9 @@ final class CompilerSuite extends CatsEffectSuite {
       }
     """
 
-    val expected = Problem("Leaf field 'name' of Character must have an empty subselection set")
+    val expected = Problem(
+      "Leaf field 'name' of Character must have an empty subselection set",
+      List((4, 11)))
 
     val res = AtomicMapping.compiler.compile(query)
 
@@ -374,7 +535,9 @@ final class CompilerSuite extends CatsEffectSuite {
       }
     """
 
-    val expected = Problem("Leaf field 'name' of Character must have an empty subselection set")
+    val expected = Problem(
+      "Leaf field 'name' of Character must have an empty subselection set",
+      List((4, 11)))
 
     val res = AtomicMapping.compiler.compile(query)
 
@@ -390,7 +553,8 @@ final class CompilerSuite extends CatsEffectSuite {
       }
     """
 
-    val expected = Problem("Unknown argument(s) 'quux' in field character of type Query")
+    val expected =
+      Problem("Unknown argument(s) 'quux' in field character of type Query", List((3, 9)))
 
     val res = AtomicMapping.compiler.compile(query)
 
@@ -597,6 +761,22 @@ object AtomicMapping extends TestMapping {
       Elab.transformChild(child => Unique(Filter(Eql(CharacterType / "id", Const(id)), child)))
   }
 }
+
+object FailingSelectMapping extends TestMapping {
+  import AtomicMapping.CharacterType
+
+  val schema = AtomicMapping.schema
+
+  override val selectElaborator = SelectElaborator {
+    case (AtomicMapping.QueryType, "character", List(Binding("id", StringValue("bogus")))) =>
+      Elab.transformChild(_ => Result.failure[Query]("Unknown character 'bogus'"))
+    case (CharacterType, "friends", _) =>
+      Elab.failure("friends is not available")
+    case (CharacterType, "id", _) =>
+      Elab.failure(Problem("id is not available", List((1, 1))))
+  }
+}
+
 trait DummyComponent extends TestMapping {
   val schema = schema"type Query { dummy: Int }"
 }

@@ -237,7 +237,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((4, 11), (5, 11)))))
   }
 
   test("unmergeable alias (2)") {
@@ -255,7 +255,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((4, 11), (5, 11)))))
   }
 
   test("fields with arguments (1)") {
@@ -324,7 +324,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((3, 9), (6, 9)))))
   }
 
   test("fields with arguments (3)") {
@@ -514,7 +514,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
       .compiler
       .compile(query, untypedVars = Some(json"""{ "id1": "1", "id2": "2" }"""))
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((3, 9), (6, 9)))))
   }
 
   test("fields with arguments (7)") {
@@ -535,7 +535,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
     val compiled =
       FieldMergeMapping.compiler.compile(query, untypedVars = Some(json"""{ "id": "1" }"""))
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((3, 9), (6, 9)))))
   }
 
   test("fields with skip (1)") {
@@ -715,7 +715,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((3, 9), (8, 9)))))
   }
 
   test("fields with skip (5)") {
@@ -865,7 +865,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((6, 15), (9, 15)))))
   }
 
   test("fields with variants (3)") {
@@ -974,7 +974,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((6, 15), (11, 15)))))
   }
 
   test("fields with variants (5)") {
@@ -1004,7 +1004,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((6, 15), (13, 15)))))
   }
 
   test("fields with variants (6)") {
@@ -1030,7 +1030,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((6, 15), (9, 15)))))
   }
 
   test("fields with variants (7)") {
@@ -1417,6 +1417,48 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
+    assertEquals(compiled, Result.failure(Problem(expected, List((6, 15), (13, 15)))))
+  }
+
+  test("unmergeable alias: sibling types are not part of the conflict") {
+    val query = """
+      query {
+        items {
+          ... on Item { x: id }
+          ... on A { x: id }
+          ... on B { x: count }
+        }
+      }
+    """
+
+    // `x` of `A` merges with `x` of `Item`, and can differ from `x` of its sibling `B`
+    val expected = Problem(
+      "Cannot merge fields with alias 'x' and names 'id', 'count'",
+      List((4, 25), (6, 22)))
+
+    val compiled = SiblingMergeMapping.compiler.compile(query)
+
+    assertEquals(compiled, Result.failure(expected))
+  }
+
+  test("distinct leaf types: only typed selections are part of the conflict") {
+    val query = """
+      query {
+        items {
+          ... on A { x: name }
+          ... on B { x: count }
+          ... on C { x: __typename }
+        }
+      }
+    """
+
+    val expected =
+      Problem(
+        "Cannot merge fields named 'x' of distinct leaf types String, Int",
+        List((4, 22), (5, 22)))
+
+    val compiled = SiblingMergeMapping.compiler.compile(query)
+
     assertEquals(compiled, Result.failure(expected))
   }
 
@@ -1600,7 +1642,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((6, 15), (9, 15)))))
   }
 
   test("inline fragments (8)") {
@@ -1793,7 +1835,7 @@ final class FieldMergeSuite extends CatsEffectSuite {
 
     val compiled = FieldMergeMapping.compiler.compile(query)
 
-    assertEquals(compiled, Result.failure(expected))
+    assertEquals(compiled, Result.failure(Problem(expected, List((6, 15), (8, 17)))))
   }
 
   test("merge across fragments") {
@@ -2071,4 +2113,27 @@ object FieldMergeMapping extends ValueMapping[IO] {
       Elab.transformChild(child =>
         Unique(Filter(Eql(FieldMergeMapping.UserType / "id", Const(id)), child)))
   }
+}
+
+object SiblingMergeMapping extends TestMapping {
+  val schema =
+    schema"""
+      type Query {
+        items: [Item!]!
+      }
+      interface Item {
+        id: String!
+      }
+      type A implements Item {
+        id: String!
+        name: String!
+      }
+      type B implements Item {
+        id: String!
+        count: Int!
+      }
+      type C implements Item {
+        id: String!
+      }
+    """
 }
