@@ -20,6 +20,10 @@ particular it can be compiled to efficient SQL and in that regard currently supp
 [Doobie](https://tpolecat.github.io/doobie/) or [Skunk](https://typelevel.org/skunk/) and Oracle and SQL Server via
 Doobie.
 
+The `grackle-http4s` module provides a [http4s](https://http4s.org/) route for mappings. It handles queries and mutations over
+HTTP, subscriptions over WebSocket with the [`graphql-ws`](https://github.com/enisdenjo/graphql-ws/blob/98b3e23fc7e1734787bf0faf9e5c2557beb941b4/PROTOCOL.md) protocol, and serves the
+[GraphiQL](https://github.com/graphql/graphiql) web client.
+
 Grackle is an [Apache 2.0 licensed](https://www.apache.org/licenses/LICENSE-2.0) Typelevel project and is available
 for Scala 2/3 and for [Scala.js](https://www.scala-js.org/) and [Scala Native](https://scala-native.org/en/stable/).
 
@@ -56,6 +60,9 @@ libraryDependencies += "org.typelevel" %% "grackle-doobie-oracle" % "@VERSION@"
 
 // Optional: support for SQL Server backend via Doobie (JVM only)
 libraryDependencies += "org.typelevel" %% "grackle-doobie-mssql" % "@VERSION@"
+
+// Optional: http4s routes for HTTP, WebSocket and GraphiQL
+libraryDependencies += "org.typelevel" %% "grackle-http4s" % "@VERSION@"
 ```
 
 ## Running tests for database backed mappings
