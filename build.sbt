@@ -570,7 +570,7 @@ lazy val http4s = project
 lazy val demo = project
   .in(file("demo"))
   .enablePlugins(NoPublishPlugin, AutomateHeaderPlugin)
-  .dependsOn(buildInfo.jvm, core.jvm, generic.jvm, doobiepg)
+  .dependsOn(buildInfo.jvm, core.jvm, generic.jvm, doobiepg, http4s)
   .settings(commonSettings)
   .settings(
     name := "grackle-demo",
@@ -583,10 +583,7 @@ lazy val demo = project
       // Pin transitive Postgres JDBC driver to >= 42.7.11 (CVE-2026-42198 / GHSA-98qh-xjc8-98pq)
       "org.postgresql" % "postgresql" % postgresVersion,
       "org.typelevel" %% "doobie-hikari" % doobieVersion,
-      "org.http4s" %% "http4s-ember-server" % http4sVersion,
-      "org.http4s" %% "http4s-ember-client" % http4sVersion,
-      "org.http4s" %% "http4s-circe" % http4sVersion,
-      "org.http4s" %% "http4s-dsl" % http4sVersion
+      "org.http4s" %% "http4s-ember-server" % http4sVersion
     ),
     reStart := // Redefine reStart to depend on pgUp
       Def
