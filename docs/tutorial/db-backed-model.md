@@ -10,7 +10,6 @@ The demo is packaged as submodule `demo` in the Grackle project. It is a http4s-
 from the SBT REPL using `sbt-revolver`.
 
 ```
-sbt:root> ++ 3
 sbt:root> demo/reStart
 [info] Application demo not yet started
 [info] Starting application demo in the background ...
@@ -122,9 +121,9 @@ The `run` method starts the dockerized PostgreSQL database, and exposes the Grap
 db-backend models,
 
 ```scala mdoc:passthrough
-println(grackle.docs.Output.snip("demo/src/main/scala-3/demo/Main.scala", "#main"))
+println(grackle.docs.Output.snip("demo/src/main/scala/demo/Main.scala", "#main"))
 ```
 
 ```scala mdoc:passthrough
-println(grackle.docs.Output.snip("demo/src/main/scala-3/demo/DemoServer.scala", "#server"))
+println(grackle.docs.Output.snip("demo/src/main/scala/demo/DemoServer.scala", "#server"))
 ```

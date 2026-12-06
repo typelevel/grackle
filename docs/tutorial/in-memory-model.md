@@ -13,7 +13,6 @@ The demo is packaged as submodule `demo` in the Grackle project. It is a http4s-
 from the SBT REPL using `sbt-revolver`.
 
 ```
-sbt:root> ++ 3
 sbt:root> demo/reStart
 [info] Application demo not yet started
 [info] Starting application demo in the background ...
@@ -310,7 +309,7 @@ What we've seen so far allows us to compile and execute GraphQL queries against 
 expose that via HTTP. The `grackle-http4s` module does that for http4s. Build a `HttpRoutes` using `grackle.http4s.GraphQLRoutes` for your mapping:
 
 ```scala mdoc:passthrough
-println(grackle.docs.Output.snip("demo/src/main/scala-3/demo/DemoServer.scala", "#routes"))
+println(grackle.docs.Output.snip("demo/src/main/scala/demo/DemoServer.scala", "#routes"))
 ```
 
 By default the routes serve everything at one path, `/graphql`. At that path are:
@@ -358,5 +357,5 @@ object Main extends IOApp {
 ```
 
 ```scala mdoc:passthrough
-println(grackle.docs.Output.snip("demo/src/main/scala-3/demo/DemoServer.scala", "#server"))
+println(grackle.docs.Output.snip("demo/src/main/scala/demo/DemoServer.scala", "#server"))
 ```

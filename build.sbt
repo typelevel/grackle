@@ -535,42 +535,41 @@ lazy val generic = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   )
   .nativeSettings(nativeSettings)
 
-lazy val http4s = project
+lazy val http4s = crossProject(JVMPlatform)
+  .crossType(CrossType.Pure)
   .in(file("modules/http4s"))
   .enablePlugins(AutomateHeaderPlugin)
   .disablePlugins(RevolverPlugin)
   // TODO: cross-compile to JS and Native
-  .dependsOn(core.jvm, circe.jvm % Test)
+  .dependsOn(core, circe % Test)
   .settings(commonSettings)
   .settings(
     name := "grackle-http4s",
-    // TODO: cross-build to multiple Scala versions
-    publishArtifact := tlIsScala3.value,
-    publish / skip := !tlIsScala3.value,
+    tlVersionIntroduced := Map("2.13" -> "0.32.0", "3" -> "0.32.0"),
     libraryDependencies ++= Seq(
-      "io.circe" %% "circe-parser" % circeVersion,
-      "org.http4s" %% "http4s-circe" % http4sVersion,
-      "org.http4s" %% "http4s-dsl" % http4sVersion,
-      "org.http4s" %% "http4s-server" % http4sVersion,
-      "org.typelevel" %% "otel4s-core-metrics" % otel4sVersion,
-      "org.typelevel" %% "otel4s-core-trace" % otel4sVersion,
-      "org.typelevel" %% "otel4s-semconv" % otel4sVersion,
-      "org.typelevel" %% "otel4s-semconv-experimental" % otel4sVersion,
-      "org.typelevel" %% "log4cats-core" % log4catsVersion,
+      "io.circe" %%% "circe-parser" % circeVersion,
+      "org.http4s" %%% "http4s-circe" % http4sVersion,
+      "org.http4s" %%% "http4s-dsl" % http4sVersion,
+      "org.http4s" %%% "http4s-server" % http4sVersion,
+      "org.typelevel" %%% "otel4s-core-metrics" % otel4sVersion,
+      "org.typelevel" %%% "otel4s-core-trace" % otel4sVersion,
+      "org.typelevel" %%% "otel4s-semconv" % otel4sVersion,
+      "org.typelevel" %%% "otel4s-semconv-experimental" % otel4sVersion,
+      "org.typelevel" %%% "log4cats-core" % log4catsVersion,
       "ch.qos.logback" % "logback-classic" % logbackVersion % Test,
-      "org.http4s" %% "http4s-ember-server" % http4sVersion % Test,
-      "org.http4s" %% "http4s-jdk-http-client" % http4sJdkHttpClientVersion % Test,
-      "org.typelevel" %% "cats-effect-testkit" % catsEffectVersion % Test,
-      "org.typelevel" %% "log4cats-slf4j" % log4catsVersion % Test,
-      "org.typelevel" %% "log4cats-testing" % log4catsVersion % Test,
-      "org.typelevel" %% "otel4s-oteljava-testkit" % otel4sVersion % Test
+      "org.http4s" %%% "http4s-ember-server" % http4sVersion % Test,
+      "org.http4s" %%% "http4s-jdk-http-client" % http4sJdkHttpClientVersion % Test,
+      "org.typelevel" %%% "cats-effect-testkit" % catsEffectVersion % Test,
+      "org.typelevel" %%% "log4cats-slf4j" % log4catsVersion % Test,
+      "org.typelevel" %%% "log4cats-testing" % log4catsVersion % Test,
+      "org.typelevel" %%% "otel4s-oteljava-testkit" % otel4sVersion % Test
     )
   )
 
 lazy val demo = project
   .in(file("demo"))
   .enablePlugins(NoPublishPlugin, AutomateHeaderPlugin)
-  .dependsOn(buildInfo.jvm, core.jvm, generic.jvm, doobiepg, http4s)
+  .dependsOn(buildInfo.jvm, core.jvm, generic.jvm, doobiepg, http4s.jvm)
   .settings(commonSettings)
   .settings(
     name := "grackle-demo",
@@ -673,6 +672,6 @@ lazy val unidocs = project
       doobieh2,
       skunk.jvm,
       generic.jvm,
-      http4s
+      http4s.jvm
     )
   )
