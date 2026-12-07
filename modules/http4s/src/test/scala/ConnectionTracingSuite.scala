@@ -23,7 +23,6 @@ import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import fs2.Stream
 import io.circe.Json
-import io.circe.parser.decode
 import io.opentelemetry.api.common.AttributeKey as JAttributeKey
 import io.opentelemetry.api.trace.{SpanKind, StatusCode}
 import io.opentelemetry.sdk.trace.data.SpanData
@@ -40,31 +39,22 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   implicit val logger: Logger[IO] = BaseSuite.logger
 
   private def subscribe(id: String, query: String): FromClient =
-    decode[FromClient](s"""{"id":"$id","type":"subscribe","payload":{"query":"$query"}}""")
-      .fold(throw _, identity)
+    FromClient.Subscribe(id, GraphQLRequest(query))
 
   // Runs `script` on an initialized connection under a `socket` span, which stands in for the
   // span current when the server reads a frame. Runs on the virtual clock. Returns all finished
   // spans.
-  private def complete(id: String): FromClient =
-    decode[FromClient](s"""{"id":"$id","type":"complete"}""").fold(throw _, identity)
-
   private def spansFrom(mapping: Mapping[IO])(
       script: Connection[IO] => IO[Unit]): IO[List[SpanData]] =
     TestControl.executeEmbed {
-      TestService.tracesTestkit.use { tk =>
-        tk.tracerProvider.get("test").flatMap { implicit tracer =>
-          for {
-            _ <- BaseSuite.connectionResource(TestService(mapping)).use {
-              case (conn, _) =>
-                Tracer[IO].span("socket").surround {
-                  conn.receive(FromClient.ConnectionInit()) >>
-                    script(conn) >>
-                    IO.sleep(200.millis)
-                }
+      TestService.finishedSpans { implicit tracer =>
+        BaseSuite.connectionResource(TestService(mapping)).use {
+          case (conn, _) =>
+            Tracer[IO].span("socket").surround {
+              conn.receive(FromClient.ConnectionInit()) >>
+                script(conn) >>
+                IO.sleep(200.millis)
             }
-            spans <- tk.finishedSpans
-          } yield spans
         }
       }
     }
@@ -81,7 +71,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   private val Canceled = JAttributeKey.booleanKey("graphql.routes.canceled")
 
   test("The span of a web-socket operation carries the operation id of the client.") {
-    spansOf(subscribe("op-1", "query { echo(s: \\\"a\\\") }")).map { spans =>
+    spansOf(subscribe("op-1", "query { echo(s: \"a\") }")).map { spans =>
       val op = spans
         .find(_.getName == "query")
         .getOrElse(fail(s"no query span in ${spans.map(_.getName)}"))
@@ -91,7 +81,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
 
   // No server span from http4s encloses a web-socket operation, so the root span is the server span.
   test("The root span of a web-socket operation is a server span.") {
-    spansOf(subscribe("op-1", "query { echo(s: \\\"a\\\") }")).map { spans =>
+    spansOf(subscribe("op-1", "query { echo(s: \"a\") }")).map { spans =>
       val op = spans
         .find(_.getName == "query")
         .getOrElse(fail(s"no query span in ${spans.map(_.getName)}"))
@@ -100,7 +90,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   }
 
   test("The enclosing span does not get the operation id.") {
-    spansOf(subscribe("op-1", "query { echo(s: \\\"a\\\") }")).map { spans =>
+    spansOf(subscribe("op-1", "query { echo(s: \"a\") }")).map { spans =>
       val socket = spans.find(_.getName == "socket").getOrElse(fail("no socket span"))
       assertEquals(Option(socket.getAttributes.get(OperationId)), None)
     }
@@ -109,7 +99,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   test(
     "Each event of a web-socket subscription carries the operation id as graphql.subscription.id."
   ) {
-    spansOf(subscribe("sub-1", "subscription { echo(s: \\\"a\\\") }")).map { spans =>
+    spansOf(subscribe("sub-1", "subscription { echo(s: \"a\") }")).map { spans =>
       val events = spans.filter(_.getName == "GraphQL Subscription Event")
       assertEquals(events.length, 3)
       assert(
@@ -158,7 +148,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
     spansFrom(TestMapping) { conn =>
       conn.receive(subscribe("op-6", "query { slow }")) >>
         IO.sleep(100.millis) >>
-        conn.receive(complete("op-6"))
+        conn.receive(FromClient.Complete("op-6"))
     }.map { spans =>
       val exec = spans
         .find(_.getName == "GraphQL Operation Execution")
@@ -171,9 +161,9 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   }
 
   test("A subscription event cancelled during delivery does not end its span with an error.") {
-    TestControl.executeEmbed {
-      TestService.tracesTestkit.use { tk =>
-        tk.tracerProvider.get("test").flatMap { implicit tracer =>
+    TestControl
+      .executeEmbed {
+        TestService.finishedSpans { implicit tracer =>
           for {
             trace <- OperationTrace.start[IO](
               GraphQLMetrics.noop,
@@ -193,18 +183,15 @@ class ConnectionTracingSuite extends CatsEffectSuite {
               .drain
               .start
             _ <- IO.sleep(100.millis) >> fiber.cancel >> trace.end
-            spans <- tk.finishedSpans
-          } yield {
-            val event = spans
-              .find(_.getName == "GraphQL Subscription Event")
-              .getOrElse(fail(s"no event span in ${spans.map(_.getName)}"))
-            assertEquals(event.getStatus.getStatusCode, StatusCode.UNSET)
-            assertEquals(
-              Option(event.getAttributes.get(Canceled)).map(_.booleanValue),
-              Some(true))
-          }
+          } yield ()
         }
       }
-    }
+      .map { spans =>
+        val event = spans
+          .find(_.getName == "GraphQL Subscription Event")
+          .getOrElse(fail(s"no event span in ${spans.map(_.getName)}"))
+        assertEquals(event.getStatus.getStatusCode, StatusCode.UNSET)
+        assertEquals(Option(event.getAttributes.get(Canceled)).map(_.booleanValue), Some(true))
+      }
   }
 }

@@ -127,14 +127,9 @@ class SemconvSpanSuite extends CatsEffectSuite {
       operationName: Option[String] = None,
       mapping: Mapping[IO] = SemconvMapping
   ): IO[List[SpanData]] =
-    TestService.tracesTestkit.use { tk =>
-      tk.tracerProvider.get("test").flatMap { implicit tracer =>
-        for {
-          // A compile that raises fails the request, but the spans still finish.
-          _ <- TestService.run(TestService(mapping), document, operationName).attempt
-          spans <- tk.finishedSpans
-        } yield spans
-      }
+    TestService.finishedSpans { implicit tracer =>
+      // A compile that raises fails the request, but the spans still finish.
+      TestService.run(TestService(mapping), document, operationName).attempt
     }
 
   private def root(spans: List[SpanData]): SpanData =

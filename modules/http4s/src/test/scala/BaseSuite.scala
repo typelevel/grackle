@@ -20,7 +20,7 @@ import java.net.SocketException
 import scala.concurrent.duration.*
 
 import cats.effect.*
-import cats.effect.std.{Queue, Supervisor}
+import cats.effect.std.Queue
 import cats.effect.unsafe.{IORuntime, IORuntimeConfig}
 import cats.implicits.*
 import com.comcast.ip4s.*
@@ -36,7 +36,6 @@ import org.http4s.ember.server.EmberServerBuilder
 import org.http4s.headers.{`Content-Type`, Authorization}
 import org.http4s.jdkhttpclient.{JdkHttpClient, JdkWSClient}
 import org.http4s.server.Server
-import org.http4s.server.websocket.WebSocketBuilder2
 import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.slf4j.Slf4jLogger
 import org.typelevel.otel4s.trace.Tracer
@@ -48,14 +47,13 @@ object BaseSuite {
   object ClientOption {
     case object Http extends ClientOption
     case object Ws extends ClientOption
-
-    val all: List[ClientOption] = List(Http, Ws)
   }
 
   def reportFailure: Throwable => Unit = {
     case e: IllegalArgumentException if e.getMessage == "statusCode" => ()
     case e: SocketException if e.getMessage == "Connection reset" => ()
     case _: ResponseException => ()
+    case e if e.getMessage == "Reached End Of Stream" => ()
     case e => print("BaseSuite.reportFailure: "); e.printStackTrace
   }
 
@@ -102,22 +100,15 @@ abstract class BaseSuite extends CatsEffectSuite {
   implicit val logger: Logger[IO] = BaseSuite.logger
   implicit val tracer: Tracer[IO] = Tracer.noop[IO]
 
-  private def httpApp: Resource[IO, WebSocketBuilder2[IO] => HttpApp[IO]] =
-    Resource.pure(
-      GraphQLRoutes
-        .fromService(graphQLService, authenticator, routesConfig)
-        .routes(_)
-        .orNotFound)
-
-  private def server: Resource[IO, Server] =
-    httpApp.flatMap { app =>
-      EmberServerBuilder
-        .default[IO]
-        .withPort(port"0")
-        .withHttpWebSocketApp(app)
-        .withShutdownTimeout(250.millis)
-        .build
-    }
+  private def server: Resource[IO, Server] = {
+    val routes = GraphQLRoutes.fromService(graphQLService, authenticator, routesConfig)
+    EmberServerBuilder
+      .default[IO]
+      .withPort(port"0")
+      .withHttpWebSocketApp(routes.routes(_).orNotFound)
+      .withShutdownTimeout(250.millis)
+      .build
+  }
 
   // The URI of the endpoint at the given path. The path can have more than one segment.
   protected def endpointUri(svr: Server, path: String): Http4sUri =
@@ -153,14 +144,10 @@ abstract class BaseSuite extends CatsEffectSuite {
   // of the response that a GraphQL client hides, such as the status code and the media type.
   protected def rawResponse(
       mkRequest: Http4sUri => Request[IO]): IO[(Status, Headers, String)] =
-    rawResponseAt(routesConfig.graphQLPath)(mkRequest)
-
-  // Like `rawResponse`, for the endpoint at the given path.
-  protected def rawResponseAt(path: String)(
-      mkRequest: Http4sUri => Request[IO]): IO[(Status, Headers, String)] =
     Resource
       .eval(IO(serverFixture()))
-      .flatMap(svr => httpClientFixture().run(mkRequest(endpointUri(svr, path))))
+      .flatMap(svr =>
+        httpClientFixture().run(mkRequest(endpointUri(svr, routesConfig.graphQLPath))))
       .use(resp => resp.bodyText.compile.string.map((resp.status, resp.headers, _)))
 
   // Like `rawResponse`, with the body parsed as JSON. A body that is not JSON becomes `Json.Null`.
@@ -217,7 +204,9 @@ abstract class BaseSuite extends CatsEffectSuite {
     ResourceSuiteLocalFixture("http-client", JdkHttpClient.simple[IO])
 
   protected lazy val wsClientFixture: IOFixture[WSClient[IO]] =
-    ResourceSuiteLocalFixture("ws-client", JdkWSClient.simple[IO])
+    ResourceSuiteLocalFixture(
+      "ws-client",
+      JdkWSClient.simple[IO].map(WsTestClient.closingCleanly))
 
   // The clients come first, so that munit closes them before it stops the server.
   override def munitFixtures =
@@ -263,10 +252,9 @@ abstract class BaseSuite extends CatsEffectSuite {
   ): Stream[IO, Json] =
     Stream.eval(IO.ref(false)).flatMap { started =>
       responses.evalMap { response =>
-        started.get.flatMap {
-          case false if response.data.isEmpty => response.raiseErrors.map(_.some)
-          case _ =>
-            started.set(true) *> response.failure.traverse_(onError).as(response.data)
+        started.flatModify {
+          case false if response.data.isEmpty => (false, response.raiseErrors.map(_.some))
+          case _ => (true, response.failure.traverse_(onError).as(response.data))
         }
       }.unNone
     }
@@ -296,34 +284,22 @@ abstract class BaseSuite extends CatsEffectSuite {
   def subscription(
       bearerToken: Option[String],
       query: String,
-      mutations: Either[List[(String, Option[JsonObject])], IO[Any]],
       variables: Option[JsonObject],
       onError: ResponseException => IO[Unit] = _ => IO.unit
   ): IO[List[Json]] =
-    Supervisor[IO].use { sup =>
-      streamingClient(bearerToken)(serverFixture()).use { conn =>
-        allocateSubscription(conn, query, variables, onError).flatMap {
-          case (sub, cleanup) =>
-            for {
-              fib <- sup.supervise(sub.compile.toList)
-              _ <- IO.sleep(100.millis)
-              _ <- mutations.fold(_.traverse_ { case (q, v) => conn.request(q, v) }, identity)
-              _ <- IO.sleep(100.millis)
-              _ <- cleanup
-              obt <- fib.joinWithNever
-            } yield obt
-        }
+    streamingClient(bearerToken)(serverFixture()).use { conn =>
+      allocateSubscription(conn, query, variables, onError).flatMap {
+        case (sub, cleanup) => sub.compile.toList.timeout(2.seconds).guarantee(cleanup)
       }
     }
 
   def subscriptionExpect(
       bearerToken: Option[String],
       query: String,
-      mutations: Either[List[(String, Option[JsonObject])], IO[Any]],
       expected: List[Json],
       variables: Option[JsonObject]
   ): IO[Unit] =
-    subscription(bearerToken, query, mutations, variables).map { obt =>
+    subscription(bearerToken, query, variables).map { obt =>
       assertEquals(obt.map(_.spaces2), expected.map(_.spaces2))
     }
 

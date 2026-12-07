@@ -30,6 +30,18 @@ private[http4s] sealed trait Reply {
     case CloseWith(_) => true
     case End => true
   }
+
+  /**
+   * A short description for logs: the message type and the operation id, without the payload.
+   */
+  def describe: String = this match {
+    case Send(m @ FromServer.Next(id, _, _)) => s"${m.`type`}($id)"
+    case Send(m @ FromServer.Error(id, _)) => s"${m.`type`}($id)"
+    case Send(m @ FromServer.Complete(id)) => s"${m.`type`}($id)"
+    case Send(m) => m.`type`
+    case CloseWith(e) => s"close(${e.code})"
+    case End => "end"
+  }
 }
 
 private[http4s] object Reply {

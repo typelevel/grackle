@@ -30,7 +30,7 @@ import grackle.syntax.*
 // Mutation type whose only field, `increment`, increments a shared counter and
 // returns the new value. We use an AtomicInteger so it is accessible from both
 // the server-side mapping and the test-side assertions without going through IO.
-object GetMutationMapping extends CirceMapping[IO] {
+final class GetMutationMapping extends CirceMapping[IO] {
 
   val counter: AtomicInteger = new AtomicInteger(0)
 
@@ -68,8 +68,10 @@ object GetMutationMapping extends CirceMapping[IO] {
 // Tests that GET requests correctly reject mutations and still allow queries.
 class GetMutationSuite extends BaseSuite {
 
+  private val mapping = new GetMutationMapping
+
   val graphQLService: GraphQLService[IO] =
-    TestService(GetMutationMapping)
+    TestService(mapping)
 
   private val mutationDoc = "mutation { increment }"
   // A document that contains both a query and a mutation operation, so we can
@@ -80,21 +82,21 @@ class GetMutationSuite extends BaseSuite {
   // response body with the GraphQL media type.
   test(
     "GET a mutation returns 405 with Allow: POST and a GraphQL errors body, and does not execute it") {
-    val before = GetMutationMapping.counter.get()
+    val before = mapping.counter.get()
     jsonGet("query" -> mutationDoc).map {
       case (status, headers, body) =>
         assertEquals(status, Status.MethodNotAllowed)
         assertEquals(headers.get[Allow], Some(Allow(Method.POST)))
         assertErrorBody(headers, body)
         assertEquals(
-          GetMutationMapping.counter.get(),
+          mapping.counter.get(),
           before,
           "Counter must not change when a mutation is rejected via GET")
     }
   }
 
   test("POST a mutation still executes and returns 200") {
-    val before = GetMutationMapping.counter.get()
+    val before = mapping.counter.get()
     this
       .query(
         bearerToken = None,
@@ -104,7 +106,7 @@ class GetMutationSuite extends BaseSuite {
       )
       .map { json =>
         assertEquals(json, Json.obj("increment" -> Json.fromInt(before + 1)))
-        assertEquals(GetMutationMapping.counter.get(), before + 1)
+        assertEquals(mapping.counter.get(), before + 1)
       }
   }
 

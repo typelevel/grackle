@@ -18,8 +18,7 @@ package grackle.http4s
 import scala.concurrent.duration.FiniteDuration
 
 import cats.Eval
-import cats.data.NonEmptyChain
-import cats.effect.{Resource, Temporal}
+import cats.effect.Temporal
 import cats.syntax.all.*
 import fs2.Stream
 import io.circe.{Json, JsonObject}
@@ -82,33 +81,6 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
         )
     }
 
-  /**
-   * Compiles a document under a `GraphQL Document Validation` span. `ctx.env` reaches every
-   * elaborator, and `level` gates introspection. Grackle parses, validates and coerces
-   * variables in one step, so one span covers all three.
-   */
-  def parse(
-      ctx: RequestContext,
-      query: String,
-      op: Option[String],
-      vars: Option[JsonObject],
-      level: IntrospectionLevel = IntrospectionLevel.Full
-  ): F[Result[Operation]] =
-    OperationTrace
-      .validationSpan(
-        OperationTrace.hashAttribute(query),
-        compileErrorType(Eval.later(parses(query)), _))(
-        compile(ctx, query, op, vars, level)
-      )
-      .map(_._1)
-
-  /**
-   * True if the GraphQL document parses. The HTTP routes use this to tell a syntax error, which
-   * gives status 400, from a validation error, which gives status 422.
-   */
-  def parses(document: String): Boolean =
-    parseDocument(document).isDefined
-
   private def parseDocument(document: String): Option[Ast.Document] =
     mapping.graphQLParser.parseText(document).toOption
 
@@ -152,8 +124,13 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
       document: String,
       operationName: Option[String]
   )(use: OperationTrace[F] => F[A]): F[A] =
-    Resource.make(startRequest(ctx, document, operationName))(_.end).use(use)
+    F.bracket(startRequest(ctx, document, operationName))(use)(_.end)
 
+  /**
+   * Compiles the document of `trace` under a `GraphQL Document Validation` span.
+   * `trace.ctx.env` reaches every elaborator, and `level` gates introspection. Grackle parses,
+   * validates and coerces variables in one step, so one span covers all three.
+   */
   def parse(
       trace: OperationTrace[F],
       vars: Option[JsonObject],
@@ -233,6 +210,5 @@ private[http4s] object GraphQLService {
 
 private[http4s] case class GrackleException(problems: List[Problem]) extends Exception
 private[http4s] object GrackleException {
-  def apply(problems: NonEmptyChain[Problem]): GrackleException = apply(problems.toList)
   def apply(problem: Problem): GrackleException = apply(List(problem))
 }

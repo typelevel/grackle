@@ -37,6 +37,12 @@ class SubscriptionsSuite extends CatsEffectSuite {
   private val settle: IO[Unit] =
     IO.sleep(1.second)
 
+  // Most tests add an operation that needs no `onEnd`.
+  private implicit class SubscriptionsOps(subscriptions: Subscriptions[IO]) {
+    def add(id: String, events: Stream[IO, Result[Json]]): IO[Boolean] =
+      subscriptions.add(id, events, IO.unit)
+  }
+
   // A short name for each message, so that a test can assert on the whole sequence.
   private def label(m: FromServer): String = m match {
     case Next(id, _, _) => s"next:$id"

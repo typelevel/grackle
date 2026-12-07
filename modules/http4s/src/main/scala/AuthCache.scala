@@ -92,14 +92,13 @@ object AuthCache {
       def getEntry(key: K, now: FiniteDuration): F[Option[Entry[F]]] =
         cache.get.map(_.get(key).filter(_.expiry > now))
 
-      // Removes expired entries, then the entries that expire soonest, to make room for a new one.
+      // Removes expired entries, then the entry that expires soonest, to make room for a new one.
       def evictToLimit(entries: Map[K, Entry[F]], now: FiniteDuration): Map[K, Entry[F]] =
         if (entries.size < config.maxEntries) entries
         else {
           val live = entries.filter(_._2.expiry > now)
-          val overBy = live.size - config.maxEntries + 1
-          if (overBy <= 0) live
-          else live -- live.toList.sortBy(_._2.expiry).take(overBy).map(_._1)
+          if (live.size < config.maxEntries) live
+          else live - live.minBy(_._2.expiry)._1
         }
 
       def miss(key: K, lookup: => F[Auth], now: FiniteDuration): F[Auth] =

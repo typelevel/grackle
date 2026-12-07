@@ -19,6 +19,7 @@ import scala.concurrent.duration.FiniteDuration
 
 import cats.effect.{IO, Resource}
 import cats.syntax.all.*
+import io.opentelemetry.sdk.trace.data.SpanData
 import org.typelevel.otel4s.context.LocalProvider
 import org.typelevel.otel4s.oteljava.context.Context
 import org.typelevel.otel4s.oteljava.testkit.trace.TracesTestkit
@@ -34,11 +35,17 @@ object TestService {
   def apply(mapping: Mapping[IO])(implicit tracer: Tracer[IO]): GraphQLService[IO] =
     new GraphQLService[IO](mapping, GraphQLMetrics.noop)
 
-  def tracesTestkit: Resource[IO, TracesTestkit[IO]] = {
+  private def tracesTestkit: Resource[IO, TracesTestkit[IO]] = {
     implicit val localProvider: LocalProvider[IO, Context] =
       LocalProvider.fromLiftIO[IO, Context]
     TracesTestkit.inMemory[IO]()
   }
+
+  /**
+   * Runs `use` with an in-memory tracer. Returns the spans that finished.
+   */
+  def finishedSpans(use: Tracer[IO] => IO[Any]): IO[List[SpanData]] =
+    tracesTestkit.use(tk => tk.tracerProvider.get("test").flatMap(use) >> tk.finishedSpans)
 
   /**
    * Compiles and runs a document in one request, as the web socket does. Subscriptions run to

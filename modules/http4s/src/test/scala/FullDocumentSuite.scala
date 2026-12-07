@@ -22,7 +22,6 @@ import cats.effect.testkit.TestControl
 import cats.syntax.option.*
 import fs2.Stream
 import io.circe.Json
-import io.circe.parser.decode
 import io.opentelemetry.api.common.AttributeKey as JAttributeKey
 import io.opentelemetry.sdk.trace.data.SpanData
 import munit.CatsEffectSuite
@@ -115,16 +114,9 @@ class FullDocumentSuite extends CatsEffectSuite {
 
   // The root span of the request that `use` runs, on the virtual clock.
   private def rootSpan(use: Tracer[IO] => IO[Unit]): IO[SpanData] =
-    TestControl.executeEmbed {
-      TestService.tracesTestkit.use { tk =>
-        tk.tracerProvider.get("test").flatMap { implicit tracer =>
-          for {
-            _ <- use(tracer)
-            spans <- tk.finishedSpans
-          } yield spans.find(_.getAttributes.get(Processing) == "request").get
-        }
-      }
-    }
+    TestControl
+      .executeEmbed(TestService.finishedSpans(use))
+      .map(_.find(_.getAttributes.get(Processing) == "request").get)
 
   // Runs `document` through the HTTP handler of routes with `config`.
   private def runHttp(document: String, config: RoutesConfig): IO[SpanData] =
@@ -139,9 +131,7 @@ class FullDocumentSuite extends CatsEffectSuite {
   // Runs `document` over an in-process web socket with `config`.
   private def runWs(document: String, config: RoutesConfig): IO[SpanData] = {
     implicit val logger: Logger[IO] = BaseSuite.logger
-    val subscribe =
-      decode[FromClient](s"""{"id":"1","type":"subscribe","payload":{"query":"$document"}}""")
-        .fold(throw _, identity)
+    val subscribe = FromClient.Subscribe("1", GraphQLRequest(document))
     rootSpan { implicit tracer =>
       BaseSuite.connectionResource(TestService(OutcomeMapping), config = config).use {
         case (conn, _) =>
@@ -165,21 +155,6 @@ class FullDocumentSuite extends CatsEffectSuite {
     val doc = "query { slow }"
     runWs(doc, slowConfig).map { span =>
       assertEquals(span.getAttributes.get(FullDocument), doc)
-    }
-  }
-
-  test("parse compiles under a validation span.") {
-    TestService.tracesTestkit.use { tk =>
-      tk.tracerProvider.get("test").flatMap { implicit tracer =>
-        val service = TestService(OutcomeMapping)
-        for {
-          parsed <- service.parse(RequestContext.empty, "query { ok }", None, None)
-          spans <- tk.finishedSpans
-        } yield {
-          assert(parsed.hasValue)
-          assertEquals(spans.map(_.getName), List("GraphQL Document Validation"))
-        }
-      }
     }
   }
 

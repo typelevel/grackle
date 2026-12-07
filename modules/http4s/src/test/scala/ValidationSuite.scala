@@ -26,7 +26,6 @@ class ValidationSuite extends BaseSuite {
     subscriptionExpect(
       bearerToken = None,
       query = "subscription { x }",
-      mutations = Right(IO.unit),
       expected = Nil,
       variables = None
     )

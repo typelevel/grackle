@@ -212,7 +212,7 @@ class ResponseStatusSuite extends BaseSuite {
 
   // --- a result without data --------------------------------------------------
 
-  // A result that carries no value comes from the parse stage, because the handler gives an
+  // A result that carries no value comes from the parse stage, because the interpreter gives an
   // execution failure the value `null`. The specification forbids a 2xx status for a response
   // without a `data` entry.
   test("a result without a value returns 422") {

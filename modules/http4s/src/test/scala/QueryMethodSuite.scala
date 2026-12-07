@@ -27,8 +27,10 @@ import org.typelevel.ci.*
 // A QUERY request has the same body as a POST request, but it is safe, so it must not run a mutation.
 class QueryMethodSuite extends BaseSuite {
 
+  private val mapping = new GetMutationMapping
+
   val graphQLService: GraphQLService[IO] =
-    TestService(GetMutationMapping)
+    TestService(mapping)
 
   private val Vary = ci"Vary"
 
@@ -81,12 +83,12 @@ class QueryMethodSuite extends BaseSuite {
 
   // The pull request requires status 422 for a mutation on a QUERY request, not status 405.
   test("QUERY a mutation returns 422 with an errors body, and does not execute it") {
-    val before = GetMutationMapping.counter.get()
+    val before = mapping.counter.get()
     queryRequest(s"""{"query":"$mutationDoc"}""").map {
       case (status, headers, body) =>
         assertEquals(status, Status.UnprocessableContent)
         assertErrorBody(headers, body)
-        assertEquals(GetMutationMapping.counter.get(), before)
+        assertEquals(mapping.counter.get(), before)
     }
   }
 

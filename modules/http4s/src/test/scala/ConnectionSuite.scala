@@ -48,7 +48,7 @@ abstract class ConnectionSuite extends CatsEffectSuite {
 
   // The default query is `ticks`, a source stream that never ends, so the operation stays active.
   protected def subscribe(id: String, query: String = "subscription { ticks }"): FromClient =
-    fromClient(s"""{"id":"$id","type":"subscribe","payload":{"query":"$query"}}""")
+    FromClient.Subscribe(id, GraphQLRequest(query))
 
   protected val ack: Reply = Reply.Send(FromServer.ConnectionAck)
 

@@ -24,6 +24,7 @@ import org.http4s.client.websocket.WSFrame
 import org.http4s.headers.Authorization
 
 import grackle.{Env, Result}
+import grackle.QueryCompiler.IntrospectionLevel
 
 // What the routes do with a client that sends no credentials or a rejected token.
 // `RequestContextSuite` covers an accepted token.
@@ -104,12 +105,15 @@ class AnonymousSuite extends BaseSuite {
       query: String,
       message: String,
       extensions: Option[JsonObject] = None): IO[Unit] =
-    introspectionOnly.parse(RequestContext.empty, query, None, None).map {
-      case Result.Failure(ps) =>
-        assertEquals(ps.head.message, message)
-        if (extensions.isDefined) assertEquals(ps.head.extensions, extensions)
-      case other => fail(s"Expected a failure, got $other")
-    }
+    introspectionOnly
+      .request(RequestContext.empty, query, None)(
+        introspectionOnly.parse(_, None, IntrospectionLevel.Full))
+      .map {
+        case Result.Failure(ps) =>
+          assertEquals(ps.head.message, message)
+          if (extensions.isDefined) assertEquals(ps.head.extensions, extensions)
+        case other => fail(s"Expected a failure, got $other")
+      }
 
   test("The introspection mapping rejects a mutation field.") {
     assertRejects(

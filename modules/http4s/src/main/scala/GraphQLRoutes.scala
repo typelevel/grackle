@@ -15,6 +15,7 @@
 
 package grackle.http4s
 
+import cats.Applicative
 import cats.effect.Async
 import cats.syntax.all.*
 import org.http4s.HttpRoutes
@@ -24,6 +25,7 @@ import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.trace.Tracer
 
 import grackle.Mapping
+import grackle.QueryCompiler.IntrospectionLevel
 import grackle.ValidationFailure.Severity
 
 /**
@@ -54,7 +56,8 @@ object GraphQLRoutes {
       config: RoutesConfig = RoutesConfig.Default,
       severity: Severity = Severity.Warning
   ): F[GraphQLRoutes[F]] =
-    GraphQLService[F](mapping, severity).map(fromService(_, authenticator, config))
+    warnIfNoAnonymousAccess[F](config) *>
+      GraphQLService[F](mapping, severity).map(fromService(_, authenticator, config))
 
   /**
    * Builds the routes of `mapping` without validating it. Use it when you validate the mapping
@@ -65,7 +68,19 @@ object GraphQLRoutes {
       authenticator: Authenticator[F],
       config: RoutesConfig = RoutesConfig.Default
   ): F[GraphQLRoutes[F]] =
-    GraphQLService.unvalidated[F](mapping).map(fromService(_, authenticator, config))
+    warnIfNoAnonymousAccess[F](config) *>
+      GraphQLService.unvalidated[F](mapping).map(fromService(_, authenticator, config))
+
+  private def warnIfNoAnonymousAccess[F[_]: Applicative](config: RoutesConfig)(
+      implicit L: Logger[F]): F[Unit] =
+    L.warn(
+      "Anonymous clients are limited to introspection, but introspection is disabled. " +
+        "Every anonymous request will be refused. Set RoutesConfig.anonymous to Deny or Allow, " +
+        "or set RoutesConfig.introspection to Full."
+    ).whenA(
+      config.anonymous == AnonymousPolicy.IntrospectionOnly &&
+        (config.introspection == IntrospectionLevel.Disabled ||
+          config.introspection == IntrospectionLevel.TypenameOnly))
 
   private[http4s] def fromService[F[_]: Async: Logger: Tracer](
       service: GraphQLService[F],

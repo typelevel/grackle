@@ -22,7 +22,6 @@ import cats.effect.{Deferred, IO}
 import cats.effect.testkit.TestControl
 import cats.syntax.all.*
 import io.circe.Json
-import io.circe.parser.decode
 import io.opentelemetry.api.common.{AttributeKey as JAttributeKey, Attributes as JAttributes}
 import io.opentelemetry.sdk.metrics.data.MetricData
 import munit.CatsEffectSuite
@@ -109,8 +108,7 @@ class GraphQLMetricsSuite extends CatsEffectSuite {
       .map(p => (p.getAttributes, p.getValue))
 
   private def subscribe(id: String, query: String): FromClient =
-    decode[FromClient](s"""{"id":"$id","type":"subscribe","payload":{"query":"$query"}}""")
-      .valueOr(throw _)
+    FromClient.Subscribe(id, GraphQLRequest(query))
 
   // Runs the messages on an initialized web-socket connection, on the virtual clock. Returns the
   // metrics from before the connection closes.

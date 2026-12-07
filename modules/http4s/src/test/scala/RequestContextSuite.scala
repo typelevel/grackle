@@ -15,6 +15,8 @@
 
 package grackle.http4s
 
+import scala.concurrent.duration.*
+
 import BaseSuite.ClientOption.*
 import cats.effect.IO
 import fs2.Stream
@@ -81,12 +83,9 @@ class RequestContextSuite extends BaseSuite {
   }
 
   test("[ws] The context of the socket reaches a subscription.") {
-    subscriptionExpect(
-      bearerToken = Some("bob"),
-      query = "subscription { whoAmI }",
-      mutations = Right(IO.unit),
-      expected = List(json"""{ "whoAmI": "bob" }"""),
-      variables = None
-    )
+    openSubscription(Some("bob"), "subscription { whoAmI }", None).use {
+      case (sub, _) =>
+        assertIO(sub.compile.toList.timeout(1.second), List(json"""{ "whoAmI": "bob" }"""))
+    }
   }
 }

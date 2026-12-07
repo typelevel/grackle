@@ -15,6 +15,8 @@
 
 package grackle.http4s
 
+import scala.concurrent.duration.*
+
 import cats.data.NonEmptyList
 import cats.effect.{IO, Ref, Resource}
 import cats.effect.std.Queue
@@ -194,6 +196,21 @@ final class WsTestClient private (
 }
 
 object WsTestClient {
+
+  /**
+   * Wraps a client so that each socket completes the close handshake when it is released
+   */
+  def closingCleanly(client: WSClient[IO]): WSClient[IO] =
+    WSClient[IO](respondToPings = false) { req =>
+      client.connect(req).flatTap { socket =>
+        val awaitClose =
+          socket.receiveStream.collectFirst { case close: WSFrame.Close => close }.compile.drain
+        Resource.onFinalize(
+          (socket.send(WSFrame.Close(1000, "")).attempt *> awaitClose.attempt)
+            .void
+            .timeout(2.seconds))
+      }
+    }
 
   /**
    * Opens a socket and initializes the connection with `payload`. Raises an error if the server

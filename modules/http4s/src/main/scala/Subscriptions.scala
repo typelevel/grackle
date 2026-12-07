@@ -49,11 +49,6 @@ private[http4s] trait Subscriptions[F[_]] {
   def add(id: String, events: Stream[F, Result[Json]], onEnd: F[Unit]): F[Boolean]
 
   /**
-   * Like the other `add`, with no `onEnd`.
-   */
-  def add(id: String, events: Stream[F, Result[Json]]): F[Boolean]
-
-  /**
    * Removes an operation so that it no longer provides events to the client.
    * @param id
    *   client-provided id
@@ -151,9 +146,6 @@ private[http4s] object Subscriptions {
             case Left(e) => (send(e) *> errorSent.set(true) *> removeOwn.void).uncancelable
             case Right(n) => send(n)
           }
-
-        override def add(id: String, events: Stream[F, Result[Json]]): F[Boolean] =
-          add(id, events, Concurrent[F].unit)
 
         override def add(
             id: String,

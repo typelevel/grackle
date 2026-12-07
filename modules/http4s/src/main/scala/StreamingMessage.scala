@@ -60,7 +60,15 @@ private[http4s] object GraphQLRequest {
  * @see
  *   https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md
  */
-private[http4s] sealed trait FromClient
+private[http4s] sealed trait FromClient {
+  def `type`: String = this match {
+    case FromClient.ConnectionInit(_) => "connection_init"
+    case FromClient.Ping => "ping"
+    case FromClient.Pong => "pong"
+    case FromClient.Subscribe(_, _) => "subscribe"
+    case FromClient.Complete(_) => "complete"
+  }
+}
 
 private[http4s] object FromClient {
 
@@ -114,7 +122,15 @@ private[http4s] object FromClient {
  * @see
  *   https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md
  */
-private[http4s] sealed trait FromServer
+private[http4s] sealed trait FromServer {
+  def `type`: String = this match {
+    case FromServer.ConnectionAck => "connection_ack"
+    case FromServer.Pong => "pong"
+    case FromServer.Next(_, _, _) => "next"
+    case FromServer.Error(_, _) => "error"
+    case FromServer.Complete(_) => "complete"
+  }
+}
 
 private[http4s] object FromServer {
 
@@ -143,8 +159,8 @@ private[http4s] object FromServer {
    */
   final case class Complete(id: String) extends FromServer
 
-  private def message(tpe: String, fields: (String, Json)*): Json =
-    Json.fromFields(("type" -> tpe.asJson) +: fields)
+  private def message(msg: FromServer, fields: (String, Json)*): Json =
+    Json.fromFields(("type" -> msg.`type`.asJson) +: fields)
 
   // The payload of a `next` message is a GraphQL response.
   private def response(data: Json, errors: Chain[Problem]): Json =
@@ -157,11 +173,11 @@ private[http4s] object FromServer {
 
   implicit val encoder: Encoder[FromServer] =
     Encoder.instance {
-      case ConnectionAck => message("connection_ack")
-      case Pong => message("pong")
-      case Next(id, data, errors) =>
-        message("next", "id" -> id.asJson, "payload" -> response(data, errors))
-      case Error(id, errors) => message("error", "id" -> id.asJson, "payload" -> errors.asJson)
-      case Complete(id) => message("complete", "id" -> id.asJson)
+      case m @ ConnectionAck => message(m)
+      case m @ Pong => message(m)
+      case m @ Next(id, data, errors) =>
+        message(m, "id" -> id.asJson, "payload" -> response(data, errors))
+      case m @ Error(id, errors) => message(m, "id" -> id.asJson, "payload" -> errors.asJson)
+      case m @ Complete(id) => message(m, "id" -> id.asJson)
     }
 }

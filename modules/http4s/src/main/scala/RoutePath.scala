@@ -34,9 +34,9 @@ private[http4s] final case class RoutePath(segments: Vector[String], endsWithSla
    * the request (`%2F`) does not split a segment.
    */
   def unapply(requestPath: Path): Boolean =
-    requestPath.endsWithSlash == endsWithSlash && requestPath
-      .segments
-      .map(_.decoded()) == segments
+    requestPath.endsWithSlash == endsWithSlash &&
+      requestPath.segments.lengthCompare(segments.length) == 0 &&
+      requestPath.segments.corresponds(segments)(_.decoded() == _)
 
   /**
    * The absolute path, for a span name. For example `/api/graphql`.

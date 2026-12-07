@@ -61,7 +61,7 @@ private[http4s] final class OperationTrace[F[_]] private (
     val operationName: Option[String],
     parsedDocument: Eval[Option[Ast.Document]],
     clientOperationId: Option[String],
-    hashAttribute: Attribute[String],
+    hashAttribute: Eval[Attribute[String]],
     nameAttribute: Option[Attribute[String]],
     span: Span[F],
     startedAt: FiniteDuration,
@@ -85,13 +85,19 @@ private[http4s] final class OperationTrace[F[_]] private (
     new (F ~> F) { def apply[A](fa: F[A]): F[A] = T.childScope(span.context)(fa) }
 
   private def operationAttributes(opType: GraphqlOperationTypeValue): Attributes =
-    Attributes((List(GraphqlOperationType(opType), hashAttribute) ++ nameAttribute)*)
+    Attributes((List(GraphqlOperationType(opType), hashAttribute.value) ++ nameAttribute)*)
 
   private lazy val fullDocument: Attribute[String] =
     Attribute(GraphQLService.FullDocumentKey, truncate(document))
 
   private def recordFullDocument: F[Unit] =
     span.addAttribute(fullDocument)
+
+  // An exception on the root span. It always carries the full document.
+  private def recordThrowable(
+      e: Throwable,
+      opType: Option[GraphqlOperationTypeValue]): F[Unit] =
+    recordFullDocument >> recordOnRoot(throwableErrors(e, opType))
 
   // Counts the request as active from here, because `request.active` needs the operation type on
   // both the increment and the decrement.
@@ -114,8 +120,8 @@ private[http4s] final class OperationTrace[F[_]] private (
   )(
       compile: F[Result[Operation]]
   ): F[Result[Operation]] =
-    inRoot(validationSpan(hashAttribute, compileErrorType)(compile))
-      .onError { case e => recordFullDocument >> recordOnRoot(throwableErrors(e, none)) }
+    inRoot(validationSpan(compileErrorType)(compile))
+      .onError { case e => recordThrowable(e, none) }
       .flatMap {
         case (r, errorType) =>
           (
@@ -131,10 +137,28 @@ private[http4s] final class OperationTrace[F[_]] private (
                     problemErrors(ps.toList, t, errorType.getOrElse(ValidationFailed)))
               case Result.InternalError(err) =>
                 val t = documentOperationType
-                t.traverse_(identify) >> recordFullDocument >> recordOnRoot(
-                  throwableErrors(err, t))
+                t.traverse_(identify) >> recordThrowable(err, t)
             }
           ).as(r)
+      }
+
+  // Runs `compile` under a `GraphQL Document Validation` span. Also returns the `error.type` of
+  // a failure.
+  private def validationSpan(compileErrorType: List[Problem] => String)(
+      compile: F[Result[Operation]]): F[(Result[Operation], Option[String])] =
+    T.spanBuilder(ValidationSpanName)
+      .addAttributes(ProcessingType(ProcessingTypeValue.Validate), hashAttribute.value)
+      .withFinalizationStrategy(CanceledIsNotError)
+      .build
+      .use { validation =>
+        compile.flatMap { r =>
+          val errorType = r match {
+            case Result.Failure(ps) => compileErrorType(ps.toList).some
+            case Result.InternalError(err) => throwableErrorType(err).some
+            case _ => none
+          }
+          errorType.traverse_(markError(validation, _)).as((r, errorType))
+        }
       }
 
   /**
@@ -169,7 +193,7 @@ private[http4s] final class OperationTrace[F[_]] private (
                 errs.traverse_(recordOnRoot).as(r)
           }
         }
-    ).onError { case e => recordFullDocument >> recordOnRoot(throwableErrors(e, opType.some)) }
+    ).onError { case e => recordThrowable(e, opType.some) }
 
   /**
    * Records the `results` of a subscription. Each result gets a `GraphQL Subscription Event`
@@ -212,8 +236,7 @@ private[http4s] final class OperationTrace[F[_]] private (
             .flatMap(event => Stream.exec(record(event, r)) ++ Stream.emit(r)))
         .translate(inRoot)
         .onFinalizeCase {
-          case ExitCase.Errored(e) =>
-            recordFullDocument >> recordOnRoot(throwableErrors(e, opType.some))
+          case ExitCase.Errored(e) => recordThrowable(e, opType.some)
           case _ => ().pure[F]
         }
   }
@@ -384,12 +407,14 @@ private[http4s] object OperationTrace {
       parse: String => Option[Ast.Document],
       kind: SpanKind
   )(implicit F: Temporal[F], T: Tracer[F]): F[OperationTrace[F]] = {
-    val hash = hashAttribute(document)
+    // Only span attributes use the hash. `addAttributes` does not evaluate its argument for a
+    // no-op tracer, so the hash is lazy
+    val hash = Eval.later(hashAttribute(document))
     // The conventions omit an empty operation name. Compilation still gets the name as sent.
     val name = GraphqlOperationName.maybe(operationName.filter(_.nonEmpty))
-    val root = List(
+    def root = List(
       ProcessingType(ProcessingTypeValue.Request),
-      hash) ++ name ++ ctx.attributes ++ OperationIdKey.maybe(clientOperationId)
+      hash.value) ++ name ++ ctx.attributes ++ OperationIdKey.maybe(clientOperationId)
     for {
       startedAt <- F.monotonic
       span <- T
@@ -413,30 +438,6 @@ private[http4s] object OperationTrace {
       state
     )
   }
-
-  /**
-   * Runs `compile` under a `GraphQL Document Validation` span. Also returns the `error.type` of
-   * a failure.
-   */
-  def validationSpan[F[_]: Temporal](
-      hash: Attribute[String],
-      compileErrorType: List[Problem] => String
-  )(compile: F[Result[Operation]])(
-      implicit T: Tracer[F]): F[(Result[Operation], Option[String])] =
-    T.spanBuilder(ValidationSpanName)
-      .addAttributes(ProcessingType(ProcessingTypeValue.Validate), hash)
-      .withFinalizationStrategy(CanceledIsNotError)
-      .build
-      .use { span =>
-        compile.flatMap { r =>
-          val errorType = r match {
-            case Result.Failure(ps) => compileErrorType(ps.toList).some
-            case Result.InternalError(err) => throwableErrorType(err).some
-            case _ => none
-          }
-          errorType.traverse_(markError(span, _)).as((r, errorType))
-        }
-      }
 
   /**
    * The type of the operation that a compile of `document` selects, by the rules of Grackle:
@@ -559,7 +560,6 @@ private[http4s] object OperationTrace {
   private def opTypeAttributes(opType: Option[GraphqlOperationTypeValue]): Attributes =
     Attributes(GraphqlOperationType.maybe(opType).toList*)
 
-  implicit val operationTypeFrom: Attribute.From[GraphqlOperationTypeValue, String] = _.value
   implicit val processingTypeFrom: Attribute.From[ProcessingTypeValue, String] = _.value
   implicit val pathFrom: Attribute.From[List[PathSegment], String] = fieldPath(_)
   implicit val jsonFrom: Attribute.From[Json, AnyValue] = anyValue(_)

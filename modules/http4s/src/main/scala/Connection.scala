@@ -18,6 +18,7 @@ package grackle.http4s
 import scala.concurrent.duration.*
 
 import cats.{Applicative, Functor, Monad, MonadThrow}
+import cats.data.NonEmptyChain
 import cats.effect.{Poll, Ref, Resource, Temporal}
 import cats.effect.std.{Queue, Supervisor}
 import cats.syntax.all.*
@@ -26,7 +27,7 @@ import org.typelevel.log4cats.Logger
 import org.typelevel.log4cats.syntax.*
 import org.typelevel.otel4s.trace.{SpanKind, Tracer}
 
-import grackle.Operation
+import grackle.{Operation, Problem}
 import grackle.Result.*
 
 /**
@@ -113,13 +114,10 @@ private[http4s] object Connection {
     final case class InitRequested[F[_]](connectionProps: Option[JsonObject]) extends Event[F]
 
     /**
-     * The service lookup finished and the service authorized the client.
+     * The service lookup finished and the service authorized the client. `connected` is the
+     * state that the connection moves to.
      */
-    final case class Initialized[F[_]](
-        service: GraphQLService[F],
-        context: RequestContext,
-        subscriptions: Subscriptions[F]
-    ) extends Event[F]
+    final case class Initialized[F[_]](connected: ConnectionState.Connected[F]) extends Event[F]
 
     /**
      * A `subscribe` message. It starts a GraphQL operation with a client-provided id.
@@ -181,7 +179,7 @@ private[http4s] object Connection {
         (ConnectionState.Initializing(), F.unit >> authorize(connectionProps))
 
       // The lookup runs in `Initializing`, so no lookup can have finished yet.
-      case Event.Initialized(_, _, _) =>
+      case Event.Initialized(_) =>
         close(GraphQLWSError.TooManyInitializationRequests.some)
 
       case Event.Start(id, _) =>
@@ -213,11 +211,8 @@ private[http4s] object Connection {
 
     event match {
 
-      case Event.Initialized(service, context, subscriptions) =>
-        (
-          ConnectionState.Connected(service, context, subscriptions),
-          send(Reply.Send(FromServer.ConnectionAck)).as(none[GraphQLWSError])
-        )
+      case Event.Initialized(connected) =>
+        (connected, send(Reply.Send(FromServer.ConnectionAck)).as(none[GraphQLWSError]))
 
       // A second `connection_init`, sent while the first lookup is still in flight.
       case Event.InitRequested(_) =>
@@ -258,7 +253,7 @@ private[http4s] object Connection {
 
       // A second `connection_init`. A second `Initialized` cannot happen, because `Initializing`
       // closes the connection before a second lookup starts.
-      case Event.InitRequested(_) | Event.Initialized(_, _, _) =>
+      case Event.InitRequested(_) | Event.Initialized(_) =>
         close(GraphQLWSError.TooManyInitializationRequests.some)
 
       case Event.Start(id, request) =>
@@ -290,7 +285,7 @@ private[http4s] object Connection {
     event match {
 
       case Event.InitRequested(_) => ignore("connection_init")
-      case Event.Initialized(_, _, _) => ignore("connection_init result")
+      case Event.Initialized(_) => ignore("connection_init result")
       case Event.Start(id, _) => ignore(s"subscribe($id)")
       case Event.Stop(id) => ignore(s"complete($id)")
       case Event.InitTimedOut() => ignore("connection_init timeout")
@@ -340,17 +335,18 @@ private[http4s] object Connection {
                 .as(GraphQLWSError.SubscriberAlreadyExists(id).some)
           }
 
+      // A document that does not compile ends the operation with an `error` message.
+      def fail(trace: OperationTrace[F], problems: NonEmptyChain[Problem]) =
+        (send(Reply.Send(FromServer.Error(id, problems))) >> trace.end).as(none[GraphQLWSError])
+
       def run(trace: OperationTrace[F]): F[Option[GraphQLWSError]] =
         service
           .parse(trace, request.variables, config.introspection)
           .flatMap {
             case Success(op) => add(trace, op)
             case Warning(_, op) => add(trace, op) // Warnings on start are lost
-            case Failure(ps) =>
-              (send(Reply.Send(FromServer.Error(id, ps))) >> trace.end).as(none[GraphQLWSError])
-            case InternalError(err) =>
-              (send(Reply.Send(FromServer.Error(id, problemsOf(err)))) >> trace.end)
-                .as(none[GraphQLWSError])
+            case Failure(ps) => fail(trace, ps)
+            case InternalError(err) => fail(trace, problemsOf(err))
           }
           .onError { case _ => trace.end }
 
@@ -381,7 +377,8 @@ private[http4s] object Connection {
   )(implicit F: Temporal[F], T: Tracer[F]): F[Connection[F]] = {
 
     // The one way to send a reply to the client. It offers the reply to the queue and logs it.
-    val reply: Reply => F[Unit] = { m => replyQueue.offer(m) *> debug"Reply $m enqueued" }
+    val reply: Reply => F[Unit] = m =>
+      replyQueue.offer(m) *> debug"Reply ${m.describe} enqueued"
 
     Ref.of[F, ConnectionState[F]](ConnectionState.PendingInit()).flatMap { stateRef =>
       /*
@@ -426,7 +423,8 @@ private[http4s] object Connection {
               T.withCurrentSpanOrNoop {
                 _.addAttributes(ctx.attributes) >>
                   Subscriptions(supervisor, msg => reply(Reply.Send(msg)))
-                    .flatMap(s => handle(Event.Initialized(svc, ctx, s)))
+                    .flatMap(s =>
+                      handle(Event.Initialized(ConnectionState.Connected(svc, ctx, s))))
                     .as(none[GraphQLWSError])
               }
 
@@ -446,7 +444,7 @@ private[http4s] object Connection {
         new Connection[F] {
 
           override def receive(m: FromClient): F[Unit] =
-            debug"received $m" *> {
+            Logger[F].debug(s"received ${m.`type`}") *> {
               m match {
                 case FromClient.ConnectionInit(m) =>
                   initTimerF.cancel *> handle(Event.InitRequested(m))

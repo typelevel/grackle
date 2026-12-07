@@ -50,7 +50,6 @@ class SubscriptionCompleteSuite extends BaseSuite {
       results <- subscription(
         bearerToken = none,
         query = "subscription { failing }",
-        mutations = Right(IO.unit),
         variables = none,
         onError = e => errorRef.set(Some(e))
       )

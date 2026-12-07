@@ -27,18 +27,12 @@ import grackle.Result.*
 // `extensions` object so otel4s can re-parent spans on the client.
 package object http4s {
 
-  implicit class TraceCarrierOps(private val extensions: Option[JsonObject]) extends AnyVal {
-
-    private[http4s] def traceCarrier: Map[String, String] =
-      extensions.fold(Map.empty[String, String]) {
-        _.toMap.flatMap { case (k, v) => v.asString.filter(_.nonEmpty).map(k -> _) }
-      }
-  }
-
 // Only join a remote context when the client sent one. Otherwise keep the current span context.
   private[http4s] def joinRemote[F[_], A](extensions: Option[JsonObject])(fa: F[A])(
       implicit T: Tracer[F]): F[A] = {
-    val carrier = extensions.traceCarrier
+    val carrier = extensions.fold(Map.empty[String, String]) {
+      _.toMap.flatMap { case (k, v) => v.asString.filter(_.nonEmpty).map(k -> _) }
+    }
     if (carrier.contains("traceparent")) T.joinOrRoot(carrier)(fa) else fa
   }
 
