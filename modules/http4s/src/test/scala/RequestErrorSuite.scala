@@ -22,15 +22,14 @@ import io.circe.literal.*
 import org.http4s.*
 import org.http4s.headers.{`Content-Type`, Allow}
 
-// The decoding of a GraphQL-over-HTTP request. A request that is not well-formed never reaches
-// execution. Each test covers one branch of the decoding: the method, the `Content-Type` header,
-// the body, and the parameters.
+// Decoding of GraphQL-over-HTTP requests. Malformed requests never reach execution.
+// One test per branch: method, `Content-Type`, body and parameters.
 class RequestErrorSuite extends BaseSuite {
 
   val graphQLService: GraphQLService[IO] =
     TestService(PingMapping)
 
-  // POST the given text with a `Content-Type` header of `application/json`.
+  // POSTs the text as `application/json`.
   private def postText(text: String): IO[(Status, Headers, Json)] =
     jsonResponse { uri =>
       Request[IO](Method.POST, uri)
@@ -38,8 +37,7 @@ class RequestErrorSuite extends BaseSuite {
         .putHeaders(`Content-Type`(MediaType.application.json))
     }
 
-  // POST a valid body with the given `Content-Type` header value. An absent value removes the
-  // header, so the request goes out without one.
+  // POSTs a valid body. An absent `Content-Type` value sends no header.
   private def postWithContentType(contentType: Option[String]): IO[(Status, Headers, Json)] =
     jsonResponse { uri =>
       val req = Request[IO](Method.POST, uri).withEntity("""{"query":"query { ping }"}""")
@@ -68,7 +66,7 @@ class RequestErrorSuite extends BaseSuite {
     }
   }
 
-  // --- the Content-Type header of a POST ------------------------------------------
+  // --- POST Content-Type header ---------------------------------------------------
 
   test("POST with application/json and a charset parameter succeeds") {
     postWithContentType("application/json; charset=utf-8".some).map {
@@ -87,7 +85,7 @@ class RequestErrorSuite extends BaseSuite {
     }
   }
 
-  // A body with an unsupported media type must not reach the GraphQL service.
+  // Unsupported media types must not reach the GraphQL service.
   test("POST with an unsupported Content-Type returns 415 with an errors body") {
     postWithContentType("text/plain".some).map {
       case (status, headers, body) =>
@@ -99,7 +97,7 @@ class RequestErrorSuite extends BaseSuite {
     }
   }
 
-  // --- the body of a POST ---------------------------------------------------------
+  // --- POST body ------------------------------------------------------------------
 
   test("POST with a body that is not JSON returns 400 with an errors body") {
     postText("NONSENSE").map {
@@ -125,10 +123,9 @@ class RequestErrorSuite extends BaseSuite {
     }
   }
 
-  // --- the optional parameters of a POST body -------------------------------------
+  // --- optional POST body parameters ----------------------------------------------
 
-  // One error per parameter proves that the server checks each of them, and that it reports them
-  // together.
+  // One bad value per parameter: the server must check all and report them together.
   test("POST reports the errors of every parameter of the wrong type") {
     postText("""{"query":"query { ping }","operationName":42,"variables":[],"extensions":7}""")
       .map {
@@ -157,7 +154,7 @@ class RequestErrorSuite extends BaseSuite {
     }
   }
 
-  // --- the parameters of a GET ----------------------------------------------------
+  // --- GET parameters -------------------------------------------------------------
 
   test("GET without a query parameter returns 422 with an errors body") {
     jsonGet().map {
@@ -167,8 +164,7 @@ class RequestErrorSuite extends BaseSuite {
     }
   }
 
-  // An empty document parses, but it holds no operation. The specification asks for status 422
-  // when the server cannot determine the operation to execute.
+  // Empty documents parse, but have no operation to execute, so the spec asks for 422.
   test("GET with an empty query parameter returns 422 with an errors body") {
     jsonGet("query" -> "").map {
       case (status, headers, body) =>

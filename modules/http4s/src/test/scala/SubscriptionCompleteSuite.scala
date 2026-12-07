@@ -29,10 +29,8 @@ class SubscriptionCompleteSuite extends BaseSuite {
 
   test(
     "server sends Complete when the source stream ends, and a later client Complete is a no-op") {
-    // The client sends no `complete` before the stream ends, so the stream can only end because
-    // the server sends `Complete`. The id is gone from the server-side map by then, so the late
-    // client cleanup changes nothing. TestMapping's Subscription.echo emits exactly 3 results and
-    // then ends.
+    // `echo` ends after 3 results, so only a server `Complete` can end the stream. The late
+    // client cleanup then changes nothing.
     val vars = JsonObject("abc" -> Json.fromString("foo"))
     openSubscription(none, """subscription($abc: String) { echo(s: $abc) }""", vars.some).use {
       case (sub, cleanup) =>

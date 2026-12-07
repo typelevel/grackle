@@ -21,15 +21,14 @@ import org.http4s.client.websocket.WSFrame
 import scodec.bits.ByteVector
 
 /**
- * The graphql-transport-ws protocol reserves close code 4400 for a message that the server
- * cannot parse. This suite sends raw frames over a real socket and reads the close code.
+ * Close code 4400: message that the server cannot parse. Sends raw frames over a real socket.
  */
 final class InvalidMessageSuite extends BaseSuite {
 
   val graphQLService: GraphQLService[IO] =
     TestService(TestMapping)
 
-  // The close code of the last frame, if the server closed the socket.
+  // Close code of the last frame, if the server closed the socket.
   private def closeCodeOf(frames: List[WSFrame]): Option[Int] =
     frames.lastOption.collect { case WSFrame.Close(code, _) => code }
 

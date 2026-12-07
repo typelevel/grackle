@@ -23,14 +23,14 @@ import org.http4s.client.websocket.WSFrame
 import org.http4s.headers.{`Content-Type`, Accept}
 import org.typelevel.ci.*
 
-// By default, the GraphiQL path, the GraphQL path and the WebSocket path are the same. The `Accept`
-// header selects GraphiQL or the GraphQL route, and the `Upgrade` header selects the WebSocket route.
+// By default, all endpoints share one path. `Accept` selects GraphiQL or GraphQL, and
+// `Upgrade` selects WebSocket.
 class SharedPathSuite extends BaseSuite {
 
   val graphQLService: GraphQLService[IO] =
     TestService(PingMapping)
 
-  // The `Accept` header that a browser sends when it opens a page.
+  // `Accept` header of a browser page load.
   private val BrowserAccept =
     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 

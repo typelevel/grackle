@@ -110,8 +110,7 @@ class GraphQLMetricsSuite extends CatsEffectSuite {
   private def subscribe(id: String, query: String): FromClient =
     FromClient.Subscribe(id, GraphQLRequest(query))
 
-  // Runs the messages on an initialized web-socket connection, on the virtual clock. Returns the
-  // metrics from before the connection closes.
+  // Metrics of the messages on an initialized connection, read before it closes. Virtual clock.
   private def webSocketMetrics(ms: FromClient*): IO[List[MetricData]] = {
     implicit val logger: Logger[IO] = BaseSuite.logger
     TestControl.executeEmbed {
@@ -169,7 +168,7 @@ class GraphQLMetricsSuite extends CatsEffectSuite {
       assertEquals(Option(attrs.get(OpType)), None)
       assertEquals(attrs.get(ErrorType), "GRAPHQL_PARSE_FAILED")
       assertEquals(histogram(ms, ErrorCount).map(p => (p._2, p._3)), List((1.0, 1L)))
-      // A request that does not parse never counts as active.
+      // Requests that do not parse never count as active.
       assertEquals(
         ms.find(_.getName == Active).toList.flatMap(_.getLongSumData.getPoints.asScala),
         Nil
@@ -185,7 +184,7 @@ class GraphQLMetricsSuite extends CatsEffectSuite {
     }
   }
 
-  // The cap on error events of a span does not cap the metric.
+  // The span cap on error events does not cap the metric.
   test("A response with 11 errors records all of them.") {
     metricsOf(SemconvMapping)(http("query { overCap }")).map { ms =>
       assertEquals(histogram(ms, ErrorCount).map(_._2), List(11.0))
@@ -274,15 +273,15 @@ class GraphQLMetricsSuite extends CatsEffectSuite {
       val List((attrs, _, _)) = histogram(ms, Duration): @unchecked
       assertEquals(attrs.get(ErrorType), "java.lang.RuntimeException")
       assertEquals(attrs.get(OpType), "subscription")
-      // No event recorded a count, so this is the count of the end.
+      // No event recorded a count, so `end` recorded this one.
       assertEquals(histogram(ms, ErrorCount).map(p => (p._2, p._3)), List((1.0, 1L)))
     }
   }
 
-  test("A duplicate operation id over a web socket records error.type and one error.") {
+  test("A duplicate operation id over a WebSocket records error.type and one error.") {
     webSocketMetrics(subscribe("1", "subscription { ticks }"), subscribe("1", "query { slow }"))
       .map { ms =>
-        // The duplicate fails. The close of the connection then ends the first operation.
+        // The duplicate fails. Closing the connection then ends the first operation.
         assertEquals(
           histogram(ms, Duration)
             .map(p => (p._1.get(OpType), Option(p._1.get(ErrorType)), p._3))
@@ -302,7 +301,7 @@ class GraphQLMetricsSuite extends CatsEffectSuite {
       }
   }
 
-  test("A web-socket subscription that the client completes at once ends its request.") {
+  test("A WebSocket subscription that the client completes at once ends its request.") {
     webSocketMetrics(subscribe("1", "subscription { ticks }"), FromClient.Complete("1")).map {
       ms =>
         assertEquals(

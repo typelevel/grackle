@@ -16,14 +16,14 @@
 package grackle.http4s
 
 /**
- * An item on the reply queue of a connection. `CloseWith` and `End` are terminal: the reply
- * stream ends after either of them, which closes the socket and stops the keepalive stream.
+ * Item on the reply queue of a connection. `CloseWith` and `End` are terminal: they end the
+ * reply stream, which closes the socket.
  */
 private[http4s] sealed trait Reply {
   import Reply.*
 
   /**
-   * True for a reply that ends the reply stream.
+   * True if this reply ends the reply stream.
    */
   def isTerminal: Boolean = this match {
     case Send(_) => false
@@ -32,7 +32,7 @@ private[http4s] sealed trait Reply {
   }
 
   /**
-   * A short description for logs: the message type and the operation id, without the payload.
+   * Log description: message type and operation id, without the payload.
    */
   def describe: String = this match {
     case Send(m @ FromServer.Next(id, _, _)) => s"${m.`type`}($id)"
@@ -47,17 +47,17 @@ private[http4s] sealed trait Reply {
 private[http4s] object Reply {
 
   /**
-   * A GraphQL message for the client.
+   * GraphQL message for the client.
    */
   final case class Send(message: FromServer) extends Reply
 
   /**
-   * A close frame that carries an error code, and the last reply of the connection.
+   * Last reply: close frame with an error code.
    */
-  final case class CloseWith(error: GraphQLWSError) extends Reply
+  final case class CloseWith(error: GraphQLWsError) extends Reply
 
   /**
-   * The last reply of the connection, without a close frame.
+   * Last reply, without a close frame.
    */
   case object End extends Reply
 }

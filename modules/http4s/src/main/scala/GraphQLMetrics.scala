@@ -31,10 +31,8 @@ import org.typelevel.otel4s.metrics.{
 
 /**
  * GraphQL server metrics of semantic-conventions#3515, recorded by `OperationTrace`.
- *
- * `request.duration` matches the duration of the root span of the same request.
- *
- * Attributes are low-cardinality only: `graphql.operation.type` and `error.type`.
+ * `request.duration` matches the root span duration. Attributes are low-cardinality only:
+ * `graphql.operation.type` and `error.type`.
  */
 private[http4s] final class GraphQLMetrics[F[_]](
     val requestDuration: Histogram[F, FiniteDuration],
@@ -44,11 +42,11 @@ private[http4s] final class GraphQLMetrics[F[_]](
 
 private[http4s] object GraphQLMetrics {
 
-  // Records durations in seconds, the unit of `request.duration`.
+  // `request.duration` is in seconds.
   private implicit val durationMeasurement: MeasurementValue[FiniteDuration] =
     MeasurementValue[Double].contramap(_.toUnit(TimeUnit.SECONDS))
 
-  // Boundaries from the HTTP conventions, plus a long tail for subscriptions.
+  // HTTP convention boundaries, plus a long tail for subscriptions.
   val DurationBoundaries: BucketBoundaries =
     BucketBoundaries(0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10,
       30, 60, 300, 1800, 3600)
@@ -75,7 +73,7 @@ private[http4s] object GraphQLMetrics {
     ).mapN(new GraphQLMetrics(_, _, _))
 
   /**
-   * Metrics that record nothing.
+   * No-op metrics.
    */
   def noop[F[_]: Applicative]: GraphQLMetrics[F] =
     new GraphQLMetrics(Histogram.noop, UpDownCounter.noop, Histogram.noop)

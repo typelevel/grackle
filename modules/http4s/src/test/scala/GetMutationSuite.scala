@@ -26,10 +26,7 @@ import grackle.{Context, Result}
 import grackle.circe.CirceMapping
 import grackle.syntax.*
 
-// Mapping used by GetMutationSuite. It exposes a trivial Query type and a
-// Mutation type whose only field, `increment`, increments a shared counter and
-// returns the new value. We use an AtomicInteger so it is accessible from both
-// the server-side mapping and the test-side assertions without going through IO.
+// `increment` mutates a shared counter. AtomicInteger, so that tests can read it without IO.
 final class GetMutationMapping extends CirceMapping[IO] {
 
   val counter: AtomicInteger = new AtomicInteger(0)
@@ -51,10 +48,7 @@ final class GetMutationMapping extends CirceMapping[IO] {
       CursorField[String]("ping", _ => Result.success("pong"))
     ),
     ObjectMapping(MutationType)(
-      // computeCursor: run the effect and return a CirceCursor whose focus is
-      // a JSON object containing the mutation result. The interpreter then
-      // calls cursor.field("increment") which looks up "increment" in the
-      // JSON object and returns the Int leaf value.
+      // Returns the result as JSON, from which the interpreter reads `increment`.
       RootEffect.computeCursor("increment") { (_, env) =>
         IO(counter.incrementAndGet()).map { n =>
           val json = Json.obj("increment" -> Json.fromInt(n))
@@ -65,7 +59,7 @@ final class GetMutationMapping extends CirceMapping[IO] {
   )
 }
 
-// Tests that GET requests correctly reject mutations and still allow queries.
+// GET requests reject mutations and allow queries.
 class GetMutationSuite extends BaseSuite {
 
   private val mapping = new GetMutationMapping
@@ -74,12 +68,10 @@ class GetMutationSuite extends BaseSuite {
     TestService(mapping)
 
   private val mutationDoc = "mutation { increment }"
-  // A document that contains both a query and a mutation operation, so we can
-  // verify that the operation-name selector is what matters, not the document.
+  // Query and mutation in one document: the selected operation counts, not the document.
   private val mixedDoc = "query Ping { ping } mutation Inc { increment }"
 
-  // The specification requires status 405, the `Allow` header, and a well-formed GraphQL
-  // response body with the GraphQL media type.
+  // The spec requires 405, `Allow`, and a GraphQL body with the GraphQL media type.
   test(
     "GET a mutation returns 405 with Allow: POST and a GraphQL errors body, and does not execute it") {
     val before = mapping.counter.get()

@@ -21,14 +21,13 @@ import cats.effect.IO
 import cats.syntax.all.*
 
 /**
- * The graphql-transport-ws protocol reserves close code 4408 for a connection that sends no
- * `connection_init` message before the wait time passes. This suite runs the connection on the
- * virtual clock and reads the replies straight off the queue.
+ * Close code 4408: no `connection_init` within the wait time. Runs on the virtual clock and
+ * reads replies from the queue.
  */
 final class ConnectionInitTimeoutSuite extends ConnectionSuite {
 
   private val timeoutClose: Reply =
-    Reply.CloseWith(GraphQLWSError.InitializationTimeout)
+    Reply.CloseWith(GraphQLWsError.InitializationTimeout)
 
   private val beforeExpiry: FiniteDuration = Connection.ConnectionInitWaitTimeout - 1.nano
   private val afterExpiry: FiniteDuration = Connection.ConnectionInitWaitTimeout + 1.nano

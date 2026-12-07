@@ -55,7 +55,7 @@ object SemconvMapping extends CirceMapping[IO] {
     extensions = JsonObject("code" -> Json.fromString("FORBIDDEN")).some
   )
 
-  // A failure with the errors `e1` to `e<n>`.
+  // Failure with errors `e1` to `e<n>`.
   private def errors(n: Int): IO[Result[Json]] =
     IO.pure(Result.Failure(NonEmptyChain.fromSeq((1 to n).map(i => Problem(s"e$i"))).get))
 
@@ -67,7 +67,7 @@ object SemconvMapping extends CirceMapping[IO] {
       List(
         RootEffect.computeJson("ok")((_, _) => IO.pure(Result(Json.fromString("ok")))),
         RootEffect.computeJson("coded")((_, _) => IO.pure(Result.failure(coded))),
-        // As many errors as `OperationTrace.MaxErrorEvents`, and one more.
+        // One more error than `OperationTrace.MaxErrorEvents`.
         RootEffect.computeJson("atCap")((_, _) => errors(10)),
         RootEffect.computeJson("overCap")((_, _) => errors(11)),
         RootEffect.computeJson("broken")((_, _) =>
@@ -81,14 +81,14 @@ object SemconvMapping extends CirceMapping[IO] {
       SubscriptionType,
       List(
         RootStream.computeJson("events")((_, _) =>
-          // A warning errors one event, and the subscription continues.
+          // Warnings error one event, and the subscription continues.
           Stream(
             Result(Json.fromString("a")),
             Result.Warning(NonEmptyChain.one(coded), Json.fromString("b")),
             Result(Json.fromString("c"))
           ).covary[IO]),
-        // Internal errors are terminal on the web socket. Grackle turns field failures into
-        // warnings, so this cannot give a failure.
+        // Internal errors are terminal on the WebSocket. Field failures cannot give one,
+        // because Grackle turns them into warnings.
         RootStream.computeJson("fails")((_, _) =>
           Stream(
             Result(Json.fromString("a")),
@@ -128,7 +128,7 @@ class SemconvSpanSuite extends CatsEffectSuite {
       mapping: Mapping[IO] = SemconvMapping
   ): IO[List[SpanData]] =
     TestService.finishedSpans { implicit tracer =>
-      // A compile that raises fails the request, but the spans still finish.
+      // Compiles that raise fail the request, but the spans still finish.
       TestService.run(TestService(mapping), document, operationName).attempt
     }
 
@@ -201,7 +201,7 @@ class SemconvSpanSuite extends CatsEffectSuite {
       val ev = errorEvents(r).head.getAttributes
       assert(ev.get(ErrMessage).contains("nope"), ev.get(ErrMessage))
       assertEquals(ev.get(OpType), "query")
-      // An error with no path has no path attribute, not an empty one.
+      // Errors without a path omit the attribute, not leave it empty.
       assertEquals(Option(ev.get(FieldPath)), None)
     }
   }
@@ -340,7 +340,7 @@ class SemconvSpanSuite extends CatsEffectSuite {
       assertEquals(r.getName, "subscription")
       assertEquals(events.length, 3)
       assert(events.forall(_.getParentSpanId == r.getSpanId))
-      // Only the second event has an error. Its span holds the count and the type of that error.
+      // Only the second event has an error, so its span has the count and type.
       assertEquals(
         events.sortBy(_.getStartEpochNanos).map { e =>
           (
@@ -356,7 +356,7 @@ class SemconvSpanSuite extends CatsEffectSuite {
       )
       assertEquals(errorEvents(r), Nil)
       assertEquals(r.getStatus.getStatusCode, StatusCode.UNSET)
-      // A field error is not an internal error, so the document stays out.
+      // Field errors are not internal errors, so no full document.
       assertEquals(Option(r.getAttributes.get(FullDoc)), None)
       assertEquals(events.head.getAttributes.get(Processing), "subscription_event")
       assertEquals(Option(events.head.getAttributes.get(SubId)), None)
@@ -391,7 +391,7 @@ class SemconvSpanSuite extends CatsEffectSuite {
     }
   }
 
-  // Known values, because the span tests compare the attribute with the result of `documentHash`.
+  // Known values, because span tests compare with `documentHash`.
   test("documentHash gives the SHA-256 hash of the document in hexadecimal, after sha256:.") {
     assertEquals(
       OperationTrace.documentHash(""),

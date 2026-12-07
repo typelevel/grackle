@@ -57,8 +57,8 @@ import grackle.{Operation, Result}
 private[http4s] object Routes {
 
   /**
-   * Builds the state that all route sets share, once. Without a `WebSocketBuilder2`, there is
-   * no web socket route.
+   * Builds the shared route state once. Without a `WebSocketBuilder2`, there is no WebSocket
+   * route.
    */
   def forService[F[_]: Async](
       service: GraphQLService[F],
@@ -71,15 +71,13 @@ private[http4s] object Routes {
 
     val GraphQLPath = RoutePath(config.graphQLPath)
     val WsPath = RoutePath(config.wsPath.getOrElse(config.graphQLPath))
-    val GraphiQLPath = RoutePath(config.graphiqlPath.getOrElse(config.graphQLPath))
+    val GraphiQLPath = RoutePath(config.graphiQLPath.getOrElse(config.graphQLPath))
 
     val resolver = new AuthResolver[F](service, authenticator, config)
 
-    // The handler depends on the resolver alone, so one instance serves every socket.
     val wsHandler = new WsRouteHandler(resolver, config.keepAlive)
 
-    // The specification encodes the `variables` and the `extensions` parameters of a GET request
-    // as a JSON object in a string.
+    // On GET, `variables` and `extensions` are JSON objects encoded in a string.
     def jsonObjectDecoder(name: String): QueryParamDecoder[JsonObject] =
       QueryParamDecoder[String].emap { s =>
         parser.parse(s) match {
@@ -103,16 +101,14 @@ private[http4s] object Routes {
         extends OptionalValidatingQueryParamDecoderMatcher[JsonObject]("extensions")(
           jsonObjectDecoder("extensions"))
 
-    // The specification requires a well-formed GraphQL response body for the GraphQL media type at
-    // every status. An unexpected error gives status 500 with a generic message and no data. The
-    // cause goes to the log, not to the client.
+    // The spec requires a GraphQL body even for internal errors. The client gets a generic
+    // message, and only the log gets the cause.
     def internalErrorResponse(t: ResponseMediaType)(err: Throwable): F[Response[F]] =
       L.error(err)("Internal error in GraphQL request handling.") *>
         t.errorResponse[F](InternalServerError, "Internal server error.").pure[F]
 
-    // Select the media type of the response. The specification requires status 406 when the
-    // server supports no media type that the client accepts. This is the error boundary of every
-    // HTTP GraphQL route, because it is the first point that knows the media type of the response.
+    // Gives 406 if the client accepts no supported media type. Also the error boundary of all
+    // HTTP GraphQL routes, as the first point that knows the response media type.
     def negotiated(req: Request[F])(use: ResponseMediaType => F[Response[F]]): F[Response[F]] =
       ResponseMediaType
         .negotiateOrError(req.headers)
@@ -121,7 +117,7 @@ private[http4s] object Routes {
           t => use(t).handleErrorWith(internalErrorResponse(t))
         )
 
-    // Refuses a request with one error message and one response header.
+    // Error response with one message and one header.
     def refuse(
         req: Request[F],
         status: Status,
@@ -132,7 +128,7 @@ private[http4s] object Routes {
           .discardBody(req)
           .as(t.errorResponse[F](status, message).putHeaders(header)))
 
-    // Select the response media type, then build a handler for the authorized service.
+    // Negotiates the media type, then authorizes the client.
     def withHandler(req: Request[F])(
         use: HttpRouteHandler[F] => F[Response[F]]): F[Response[F]] =
       negotiated(req) { t =>
@@ -143,7 +139,7 @@ private[http4s] object Routes {
         }
       }
 
-    def graphiql(rootPath: Path, withWs: Boolean): F[Response[F]] =
+    def graphiQL(rootPath: Path, withWs: Boolean): F[Response[F]] =
       Ok(
         GraphiQL(
           rootPath.concat(GraphQLPath.path).toString,
@@ -152,15 +148,14 @@ private[http4s] object Routes {
 
     val wsShared = WsPath == GraphQLPath || WsPath == GraphiQLPath
 
-    // The response to a GET request on the GraphQL path depends on the `Accept` header, so a
-    // cache must not give it to a client that sends a different `Accept` header.
+    // GET responses on the GraphQL path depend on `Accept`, so caches must key on it.
     val varyAccept = Header.Raw(CIString("Vary"), "Accept")
 
-    // The methods that the GraphQL path supports.
+    // Methods of the GraphQL path.
     val allowed = Allow(Method.GET, Method.POST, Method.QUERY, Method.OPTIONS)
 
-    // A browser prefers `text/html` to the GraphQL media types. A wildcard does not count as
-    // `text/html`, so a GraphQL client that sends `*/*` still reaches the GraphQL routes.
+    // Detects browsers. Wildcards do not count as `text/html`, so GraphQL clients that send
+    // `*/*` still reach the GraphQL routes.
     def prefersHtml(req: Request[F]): Boolean =
       req.headers.get[Accept].exists { accept =>
         val html = accept
@@ -175,40 +170,40 @@ private[http4s] object Routes {
         html.exists(h => graphQL.forall(h > _))
       }
 
-    // A WebSocket handshake asks for the `websocket` protocol in the `Upgrade` header.
-    val websocketProtocol = CIString("websocket")
+    // WebSocket handshakes ask for `websocket` in the `Upgrade` header.
+    val webSocketProtocol = CIString("websocket")
     def isWebSocketUpgrade(req: Request[F]): Boolean =
-      req.headers.get[Upgrade].exists(_.values.exists(_.name == websocketProtocol))
+      req.headers.get[Upgrade].exists(_.values.exists(_.name == webSocketProtocol))
 
-    // On a shared path, the span name tells a page load or a handshake from a GraphQL request.
+    // On a shared path, span names tell handshakes and page loads from GraphQL requests.
     val wsSpan = if (wsShared) s"GET $WsPath (websocket)" else s"GET $WsPath"
 
-    // Web socket route. On a shared path, only a handshake matches, and this route comes first.
+    // On a shared path, matches handshakes only, so it must come before the HTTP routes.
     def webSocketRoute(
         wsb: WebSocketBuilder2[F]): PartialFunction[Request[F], F[Response[F]]] = {
       case req @ GET -> WsPath() if !wsShared || isWebSocketUpgrade(req) =>
         T.span(wsSpan).surround {
-          debug"GET web socket: $req" *> wsHandler.webSocketConnection(wsb)
+          debug"GET WebSocket: $req" *> wsHandler.webSocketConnection(wsb)
         }
     }
 
     def httpRoutes(withWs: Boolean): PartialFunction[Request[F], F[Response[F]]] = {
-      val graphiqlShared = GraphiQLPath == GraphQLPath || (withWs && GraphiQLPath == WsPath)
-      val graphiqlSpan =
-        if (graphiqlShared) s"GET $GraphiQLPath (graphiql)" else s"GET $GraphiQLPath"
+      val graphiQLShared = GraphiQLPath == GraphQLPath || (withWs && GraphiQLPath == WsPath)
+      val graphiQLSpan =
+        if (graphiQLShared) s"GET $GraphiQLPath (graphiql)" else s"GET $GraphiQLPath"
 
       {
 
-        // GraphiQL. On a shared path, only a browser comes here. The root path is the
-        // path of the request without the segments of the GraphiQL path.
-        case req @ GET -> GraphiQLPath() if !graphiqlShared || prefersHtml(req) =>
-          T.span(graphiqlSpan).surround {
-            graphiql(
+        // GraphiQL. On a shared path, only browsers match.
+        // Root path: request path without the GraphiQL segments.
+        case req @ GET -> GraphiQLPath() if !graphiQLShared || prefersHtml(req) =>
+          T.span(graphiQLSpan).surround {
+            graphiQL(
               Path(req.uri.path.segments.dropRight(GraphiQLPath.segments.length)).toAbsolute,
-              withWs).map(r => if (graphiqlShared) r.putHeaders(varyAccept) else r)
+              withWs).map(r => if (graphiQLShared) r.putHeaders(varyAccept) else r)
           }
 
-        // GraphQL query is embedded in the URI query string when queried via GET
+        // GET: the operation is in the URI query string.
         case req @ GET -> GraphQLPath() :? QueryMatcher(query) +& OperationNameMatcher(
               op) +& VariablesMatcher(vars) +& ExtensionsMatcher(exts) =>
           T.span(s"GET $GraphQLPath").surround {
@@ -216,8 +211,7 @@ private[http4s] object Routes {
               withHandler(req)(_.oneOffGet(query, op, vars, exts)).map(_.putHeaders(varyAccept))
           }
 
-        // A GET request without a `query` parameter is not a well-formed GraphQL-over-HTTP request.
-        // The specification asks for status 422.
+        // GET without `query` is not a well-formed request: 422.
         case req @ GET -> GraphQLPath() =>
           T.span(s"GET $GraphQLPath").surround {
             debug"GET one off: no query parameter" *>
@@ -228,32 +222,29 @@ private[http4s] object Routes {
                 varyAccept)
           }
 
-        // GraphQL query is embedded in a Json request body when queried via POST
+        // POST: the operation is in a JSON body.
         case req @ POST -> GraphQLPath() =>
           T.span(s"POST $GraphQLPath").surround {
             debug"POST one off: request=$req" *>
               withHandler(req)(_.oneOffPost(req))
           }
 
-        // GraphQL query is embedded in a Json request body when queried via QUERY (RFC 10008). The
-        // body is the same as for POST. A cache can store the response, and the response depends
-        // on the `Accept` header.
+        // QUERY (RFC 10008): same body as POST, but caches can store the response, which varies
+        // on `Accept`.
         case req @ Method.QUERY -> GraphQLPath() =>
           T.span(s"QUERY $GraphQLPath").surround {
             debug"QUERY one off: request=$req" *>
               withHandler(req)(_.oneOffQuery(req)).map(_.putHeaders(varyAccept))
           }
 
-        // RFC 9110 defines OPTIONS as a request for the methods that the resource supports. The
-        // `Allow` header gives the answer. RFC 10008 uses the same response for the discovery of
-        // QUERY support, and the `Accept-Query` header gives the media types of a QUERY body.
+        // OPTIONS lists the supported methods (RFC 9110).
+        // `Accept-Query` advertises QUERY support and its body media type (RFC 10008).
         case OPTIONS -> GraphQLPath() =>
           T.span(s"OPTIONS $GraphQLPath").surround {
             NoContent().map(_.putHeaders(allowed, `Accept-Query`(ResponseMediaType.Json)))
           }
 
-        // The specification asks for status 405 when the request uses an unsupported method. RFC
-        // 9110 requires the `Allow` header with this status.
+        // Other methods: 405, which requires the `Allow` header (RFC 9110).
         case req @ _ -> GraphQLPath() =>
           T.span(s"${req.method} $GraphQLPath").surround {
             debug"Unsupported method ${req.method}" *>
@@ -277,13 +268,12 @@ private[http4s] object Routes {
 private[http4s] object HttpRouteHandler {
 
   /**
-   * Drains the request body for when a response is written without reading the body.
+   * Drains the request body, for responses that do not read it.
    */
   def discardBody[F[_]: Concurrent](req: Request[F]): F[Unit] =
     req.body.compile.drain
 
-  // Rejects an operation the request method does not allow. Responds with a GraphQL JSON error
-  // body, and records the message in the trace.
+  // Refusal of an operation that the request method does not allow.
   private final case class Rejection(
       status: Status,
       message: String,
@@ -325,10 +315,9 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
   }
   import Status.{BadRequest, Ok, UnprocessableContent, UnsupportedMediaType}
 
-  // The status code of a GraphQL response, per the specification:
-  //   - data and no errors      -> 200 Ok
-  //   - data and errors         -> 294 Partial Success, or 200 Ok for a legacy client
-  //   - no data                 -> `failureStatus`, which the caller selects from the cause
+  // data, no errors -> 200 Ok
+  // data and errors -> 294 Partial Success, or 200 Ok for legacy clients
+  // no data         -> `failureStatus`, which the caller selects from the cause
   private def statusFor(result: Result[Json], failureStatus: Status): Status =
     result match {
       case Result.Success(_) => Ok
@@ -336,9 +325,7 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
       case _ => failureStatus
     }
 
-  // Builds the response for a result. `mkResponse` raises the error of an internal error. The
-  // route boundary in `Routes.forService` turns that error into status 500 with a GraphQL error
-  // body.
+  // Internal errors raise here. The error boundary in `Routes.forService` turns them into 500.
   def toResponse(
       result: Result[Json],
       failureStatus: Status = UnprocessableContent): F[Response[F]] =
@@ -347,16 +334,15 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
       .mkResponse(result)
       .map(acceptedType.response[F](statusFor(result, failureStatus), _))
 
-  // A response with a single error message and no data.
+  // Response with one error message and no data.
   private def errorResponse(status: Status, message: String): F[Response[F]] =
     acceptedType.errorResponse[F](status, message).pure[F]
 
-  // A response with several error messages and no data.
+  // Response with several error messages and no data.
   private def errorResponse(status: Status, messages: NonEmptyList[String]): F[Response[F]] =
     acceptedType.errorResponse[F](status, messages).pure[F]
 
-  // The specification asks for status 400 when the GraphQL document does not parse, and status
-  // 422 when the document parses but the server cannot process the request.
+  // 400 if the document does not parse. 422 if it parses, but the server cannot process it.
   private def parseFailureStatus(trace: OperationTrace[F]): Status =
     if (trace.documentParses.value) UnprocessableContent else BadRequest
 
@@ -364,8 +350,7 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
     trace.reject(r.message) >> errorResponse(r.status, r.message)
       .map(_.transformHeaders(_ ++ r.headers))
 
-  // Subscriptions are always rejected. Mutations are rejected if the method has a
-  // `mutationRejection`. Success and Warning both carry an Operation.
+  // Rejects all subscriptions, and mutations if the method has a `mutationRejection`.
   private def rejectionFor(
       parsed: Result[Operation],
       mutationRejection: Option[Rejection]): Option[Rejection] =
@@ -374,9 +359,8 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
       else mutationRejection.filter(_ => service.isMutation(op))
     }
 
-  // Runs the operation and builds the response. A failure of the parse stage carries no
-  // operation, so its status comes from the document. The specification treats an error that
-  // execution raises as a field error, which needs a `data` entry and a 2xx status.
+  // Parse failures have no operation, so the document gives their status. Execution errors are
+  // field errors: they need a `data` entry and a 2xx status.
   private def execute(parsed: Result[Operation], trace: OperationTrace[F]): F[Response[F]] =
     parsed match {
       case f: Result.Failure => toResponse(f, parseFailureStatus(trace))
@@ -386,7 +370,7 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
           .flatMap(toResponse(_))
     }
 
-  // Compiles and runs a request under one root span, joined to the remote context in `extensions`.
+  // One root span per request, joined to the remote context in `extensions`.
   private def run(
       query: String,
       op: Option[String],
@@ -411,9 +395,7 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
     (vars0.sequence, exts0.sequence)
       .tupled
       .fold(
-        // A `variables` or `extensions` parameter that is not a JSON object is not a well-formed
-        // GraphQL-over-HTTP request. The specification asks for status 422. The response reports
-        // the errors of both parameters.
+        // Invalid `variables` or `extensions`: 422, with the errors of both parameters.
         errors => errorResponse(UnprocessableContent, errors.map(_.sanitized)),
         // GET must not execute mutations, per the GraphQL over HTTP spec.
         { case (vars, exts) => run(query, op, vars, exts, GetMutationRejection.some) }
@@ -422,16 +404,14 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
   def oneOffPost(req: Request[F]): F[Response[F]] =
     withJsonBody(req, Headers.empty)(postBody(_, none))
 
-  // A QUERY request has the same body as a POST request. A 415 response carries the
-  // `Accept-Query` header, which tells the client the media type of a QUERY body.
+  // Same body as POST. On 415, `Accept-Query` tells the client the body media type.
   def oneOffQuery(req: Request[F]): F[Response[F]] =
     withJsonBody(req, Headers(`Accept-Query`(ResponseMediaType.Json)))(
       postBody(_, QueryMutationRejection.some))
 
   private def withJsonBody(req: Request[F], unsupportedHeaders: Headers)(
       use: Json => F[Response[F]]): F[Response[F]] =
-    // The specification requires support for `application/json` request bodies, and recommends
-    // status 415 for any other media type and for an absent header.
+    // The spec requires `application/json` support, and recommends 415 for other or no types.
     req.headers.get[`Content-Type`].map(_.mediaType) match {
       case Some(mt) if ResponseMediaType.Json.satisfiedBy(mt) => decodeJson(req)(use)
       case other =>
@@ -444,14 +424,13 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
 
   private def decodeJson(req: Request[F])(use: Json => F[Response[F]]): F[Response[F]] =
     req.attemptAs[Json].value.flatMap {
-      // The specification asks for status 400 when the JSON body of the request does not parse.
+      // The spec asks for 400 when the JSON body does not parse.
       case Left(failure) => errorResponse(BadRequest, failure.message)
       case Right(body) => use(body)
     }
 
-  // Reads an optional request parameter of the body. The specification gives a type to each
-  // parameter, and a parameter with the value `null` counts as absent. A parameter of the wrong
-  // type makes the request not well-formed.
+  // Optional body parameter. `null` counts as absent. Wrong types make the request
+  // not well-formed.
   private def optionalParam[A](
       obj: JsonObject,
       name: String,
@@ -463,12 +442,10 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
         read(json).map(_.some).toRight(NonEmptyList.one(s"The `$name` entry must be $tpe."))
     }
 
-  // Executes the request in a POST or QUERY body. A QUERY request gives a rejection for a
-  // mutation, and a POST request gives none.
+  // Runs a POST or QUERY body. Only QUERY gives a `mutationRejection`.
   private def postBody(body: Json, mutationRejection: Option[Rejection]): F[Response[F]] = {
 
-    // A body that is not a JSON object, or that has no `query` entry of type string, is not a
-    // well-formed GraphQL-over-HTTP request. The specification asks for status 422.
+    // Not a JSON object, or no string `query` entry: not well-formed, so 422.
     val request = body
       .asObject
       .toRight(NonEmptyList.one("The request body must be a JSON object."))
@@ -494,40 +471,35 @@ private[http4s] class HttpRouteHandler[F[_]: Temporal: Tracer](
 private[http4s] object WsRouteHandler {
 
   /**
-   * The subprotocol of the socket, as the `Sec-WebSocket-Protocol` header of the handshake.
-   *
-   * Confusingly, the protocol is called `graphql-ws` in the spec, but the header is
-   * `graphql-transport-ws`.
-   *
-   * Not to be confused with the `subscriptions-transport-ws` protocol which used `graphql-ws`
-   * as its header and is deprecated.
+   * Subprotocol header of the handshake. The protocol is named `graphql-ws`, but its header
+   * value is `graphql-transport-ws`. The value `graphql-ws` belongs to the deprecated
+   * `subscriptions-transport-ws` protocol.
    */
   val SubprotocolHeaders: Headers =
     Headers(Header.Raw(CIString("Sec-WebSocket-Protocol"), "graphql-transport-ws"))
 
-  // The connection_init message payload has authorization information
-  // which should not be logged.
+  // The `connection_init` payload has credentials, which must not reach the log.
   private val AuthRegEx = """("Authorization":)\s*"[^"]*"""".r.unanchored
   private val RedactedAuth = """$1 <REDACTED>"""
 
   /**
-   * Replaces the value of the `Authorization` property of a client message with a marker.
+   * Redacts the `Authorization` property of a client message.
    */
   private def redactAuth(s: String): String =
     AuthRegEx.replaceFirstIn(s, RedactedAuth)
 
   /**
-   * Shortens a message for the log.
+   * Shortens long messages for the log.
    */
   private def trimmed(s: String): String =
     if (s.length > 516) s"${s.take(512)} ..." else s
 
-  // The protocol limits the reason of a close frame to 123 bytes of UTF-8.
+  // Protocol limit for close frame reasons, in UTF-8 bytes.
   private val CloseReasonMaxBytes = 123
   private val Ellipsis = "..."
 
   /**
-   * Shortens the reason of a close frame to the limit of the protocol.
+   * Cuts a close reason to the protocol limit, without splitting a character.
    */
   private def closeReason(s: String): String = {
     val bytes = s.getBytes(UTF_8)
@@ -570,16 +542,15 @@ private[http4s] class WsRouteHandler[F[_]](
   def webSocketConnection(wsb: WebSocketBuilder2[F]): F[Response[F]] =
     T.span("graphql.routes.webSocketConnection").surround {
 
-      // Replies to the client. A terminal reply ends the stream, which closes the socket.
+      // Terminal replies end the stream, which closes the socket.
       def replies(replyQueue: Queue[F, Reply]): Stream[F, WebSocketFrame] =
         Stream.fromQueueUnterminated(replyQueue).takeThrough(!_.isTerminal).through(toFrames)
 
-      // An invalid frame closes the connection with the reserved protocol code. The close goes
-      // through the connection, so the state machine stops every subscription and ignores later
-      // messages.
+      // Invalid frames close through the connection, so that it stops all subscriptions and
+      // ignores later messages.
       def handle(connection: Connection[F])(frame: WebSocketFrame): F[Unit] = {
         def closeInvalid(detail: String): F[Unit] =
-          connection.closeWith(GraphQLWSError.InvalidMessage(detail))
+          connection.closeWith(GraphQLWsError.InvalidMessage(detail))
 
         frame match {
           case Text(s, _) =>
@@ -599,8 +570,7 @@ private[http4s] class WsRouteHandler[F[_]](
         }
       }
 
-      // Input from the client. Each frame goes on a queue, so slow work on one message does not
-      // delay the read of the next frame, and one fiber keeps the message order.
+      // Queued, so that slow messages do not block frame reads. One consumer keeps the order.
       def receive(connection: Connection[F]): Pipe[F, WebSocketFrame, Nothing] =
         in =>
           Stream.eval(Queue.unbounded[F, WebSocketFrame]).flatMap { messages =>

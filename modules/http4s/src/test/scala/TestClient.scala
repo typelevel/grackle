@@ -33,24 +33,24 @@ import org.http4s.headers.Accept
 import grackle.Problem
 
 /**
- * The errors of a GraphQL response, and the data of the response if it has any.
+ * Errors of a GraphQL response, and its data, if any.
  */
 final case class ResponseException(errors: NonEmptyList[Problem], data: Option[Json])
     extends Exception(errors.map(_.message).toList.mkString("\n"))
 
 /**
- * A GraphQL response, as a client reads it.
+ * GraphQL response, as a client reads it.
  */
 final case class TestResponse(data: Option[Json], errors: List[Problem]) {
 
   /**
-   * The errors of the response as an exception, if it has any.
+   * Errors as an exception, if any.
    */
   def failure: Option[ResponseException] =
     NonEmptyList.fromList(errors).map(ResponseException(_, data))
 
   /**
-   * The data of the response. Raises `ResponseException` if the response has errors.
+   * Response data. Raises `ResponseException` if the response has errors.
    */
   def raiseErrors: IO[Json] =
     failure.fold(
@@ -60,12 +60,12 @@ final case class TestResponse(data: Option[Json], errors: List[Problem]) {
 
 object TestResponse {
 
-  // The tests look at the message of an error only.
+  // Tests only read error messages.
   private implicit val problemDecoder: Decoder[Problem] =
     Decoder.instance(_.get[String]("message").map(Problem(_)))
 
   /**
-   * A response that has errors and no data.
+   * Response with errors and no data.
    */
   def errors(json: Json): Decoder.Result[TestResponse] =
     json.as[List[Problem]].map(TestResponse(none, _))
@@ -79,12 +79,12 @@ object TestResponse {
 }
 
 /**
- * A GraphQL client for the tests.
+ * GraphQL client for tests.
  */
 trait TestClient {
 
   /**
-   * Runs a query or a mutation.
+   * Runs a query or mutation.
    */
   def request(query: String, variables: Option[JsonObject] = None): IO[TestResponse]
 }
@@ -92,25 +92,25 @@ trait TestClient {
 object TestClient {
 
   /**
-   * The body of a GraphQL request.
+   * GraphQL request body.
    */
   def requestBody(query: String, variables: Option[JsonObject]): Json =
     Json.obj("query" -> query.asJson, "variables" -> variables.asJson).dropNullValues
 }
 
 /**
- * A client that sends each request with POST.
+ * Client that sends each request with POST.
  */
 final class HttpTestClient(client: Client[IO], uri: Uri, headers: Headers) extends TestClient {
 
-  // The specification requires the GraphQL media type in the `Accept` header.
+  // The spec requires the GraphQL media type in `Accept`.
   private val accept: Accept =
     Accept(
       MediaType.`application/graphql-response+json`.withQValue(QValue.One),
       MediaType.application.json.withQValue(QValue.unsafeFromString("0.9"))
     )
 
-  // The server gives a GraphQL response body at every status, so the status is not read.
+  // Every status has a GraphQL body, so ignore the status.
   def request(query: String, variables: Option[JsonObject]): IO[TestResponse] =
     client
       .run(
@@ -121,10 +121,14 @@ final class HttpTestClient(client: Client[IO], uri: Uri, headers: Headers) exten
 }
 
 /**
- * A client of the GraphQL over WebSocket protocol. One socket carries every operation.
+ * GraphQL over WebSocket client. One socket carries all operations.
  *
+ * @param socket
+ *   initialized socket
  * @param operations
- *   the responses for each active operation, by id. `None` ends an operation.
+ *   responses of each active operation, by id. `None` ends an operation.
+ * @param ids
+ *   next operation id
  */
 final class WsTestClient private (
     socket: WSConnectionHighLevel[IO],
@@ -142,7 +146,7 @@ final class WsTestClient private (
   private def receive(id: String, response: TestResponse): IO[Unit] =
     operations.get.flatMap(_.get(id).traverse_(_.offer(response.some)))
 
-  // Gives each message of the server to its operation. An `error` message ends the operation.
+  // Routes server messages to their operations. `error` ends the operation.
   private def dispatch(text: String): IO[Unit] =
     IO.fromEither(parser.parse(text)).flatMap { json =>
       val c = json.hcursor
@@ -169,8 +173,8 @@ final class WsTestClient private (
         operations.getAndSet(Map.empty).flatMap(_.values.toList.traverse_(_.offer(none))))
 
   /**
-   * Starts an operation. Returns its responses, and an action that sends `complete` to the
-   * server and ends the stream. The stream also ends when the server ends the operation.
+   * Starts an operation. Returns its responses, and an action that sends `complete` and ends
+   * the stream. The server can also end the stream.
    */
   def subscribe(
       query: String,
@@ -187,7 +191,7 @@ final class WsTestClient private (
       Stream.fromQueueNoneTerminated(queue),
       send("complete", "id" -> id.asJson) *> end(id))
 
-  // An operation that ends without a response raises an error.
+  // Raises if the operation ends without a response.
   def request(query: String, variables: Option[JsonObject]): IO[TestResponse] =
     subscribe(query, variables).flatMap {
       case (responses, stop) =>
@@ -198,7 +202,7 @@ final class WsTestClient private (
 object WsTestClient {
 
   /**
-   * Wraps a client so that each socket completes the close handshake when it is released
+   * Makes each socket complete the close handshake on release.
    */
   def closingCleanly(client: WSClient[IO]): WSClient[IO] =
     WSClient[IO](respondToPings = false) { req =>
@@ -213,8 +217,8 @@ object WsTestClient {
     }
 
   /**
-   * Opens a socket and initializes the connection with `payload`. Raises an error if the server
-   * does not acknowledge the connection.
+   * Opens a socket and sends `connection_init` with `payload`. Raises if the server does not
+   * acknowledge it.
    */
   def connect(client: WSClient[IO], uri: Uri, payload: JsonObject): Resource[IO, WsTestClient] =
     for {

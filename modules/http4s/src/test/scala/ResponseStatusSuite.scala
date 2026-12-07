@@ -27,13 +27,12 @@ import grackle.{Cursor, Query, Result}
 import grackle.circe.CirceMapping
 import grackle.syntax.*
 
-// Mapping used by ResponseStatusSuite. Each field gives one kind of result:
-//   ping         - a plain success
-//   nullableFail - a field error on a field
-//   effectFail   - an effect handler failure, which aborts execution with a bare
-//                  `Result.Failure` that carries no data
-//   internalFail - an internal error result, which `mkResponse` raises as an exception
-//   effectThrow  - an effect handler that raises an exception in `F`
+// One field per kind of result:
+//   ping         - success
+//   nullableFail - field error
+//   effectFail   - effect handler failure: `Result.Failure` without data
+//   internalFail - internal error result, which `mkResponse` raises
+//   effectThrow  - effect handler that raises in `F`
 object ResponseStatusMapping extends CirceMapping[IO] {
   val schema = schema"""
     type Query {
@@ -75,12 +74,11 @@ class ResponseStatusSuite extends BaseSuite {
   val graphQLService: GraphQLService[IO] =
     TestService(ResponseStatusMapping)
 
-  // A request without an `Accept` header counts as a legacy client, which never gets status 294.
-  // These tests are about the status of a modern client, so they ask for the GraphQL media type.
+  // Without `Accept`, clients are legacy and never get 294. Ask for the GraphQL media type.
   private val AcceptGraphQL = Accept(`application/graphql-response+json`)
 
-  // A legacy client asks for `application/json`, so it never gets status 294. The same
-  // `partialSuccessStatus` serves every response with data and errors, so one test is enough.
+  // Legacy clients never get 294. All partial successes share `partialSuccessStatus`, so one
+  // test is enough.
   private val AcceptJson = Accept(application.json)
 
   private def post(
@@ -102,14 +100,13 @@ class ResponseStatusSuite extends BaseSuite {
   private def hasData(body: Json): Boolean =
     body.hcursor.downField("data").succeeded
 
-  // The `data` entry is present and null. The specification requires this entry for a field error.
+  // Field errors require a `data` entry, here null.
   private def hasNullData(body: Json): Boolean =
     body.hcursor.downField("data").as[Option[Json]] == Right(None)
 
   // --- partial success --------------------------------------------------------
 
-  // Grackle reports a field error on a nullable field as a null value for that field. The `data`
-  // entry is present, so the specification asks for status 294 and forbids a 4xx or 5xx status.
+  // Field errors on nullable fields keep the `data` entry, so: 294, never 4xx or 5xx.
   test("a field error returns 294 with a null field value") {
     post("query { nullableFail }").map {
       case (status, _, body) =>
@@ -132,9 +129,8 @@ class ResponseStatusSuite extends BaseSuite {
     }
   }
 
-  // An effect handler failure aborts execution, so grackle returns a `Result.Failure` with no
-  // data. The error comes from execution, so the specification treats it as a field error: the
-  // response must have a `data` entry, which is null, and a 2xx status.
+  // Effect handler failures give `Result.Failure` without data. They are execution errors, so
+  // the response needs a null `data` entry and a 2xx status.
   test("an effect handler failure returns 294 with a null data entry") {
     post("query { effectFail }").map {
       case (status, _, body) =>
@@ -146,9 +142,7 @@ class ResponseStatusSuite extends BaseSuite {
 
   // --- internal errors --------------------------------------------------------
 
-  // The specification requires a well-formed GraphQL response body for the GraphQL media type at
-  // every status. An unexpected server error gives status 500 with an `errors` entry, a generic
-  // message, and no `data` entry.
+  // Unexpected errors give 500 with a GraphQL body: generic `errors` message and no `data`.
   List(
     ("an internal error", "internalFail", "secret internal detail"),
     ("an exception raised by an effect handler", "effectThrow", "secret effect detail")
@@ -200,21 +194,19 @@ class ResponseStatusSuite extends BaseSuite {
     }
   }
 
-  // --- a client reads the body of a 294 response ------------------------------
+  // --- clients read 294 bodies ------------------------------------------------
 
-  // A client reads the body of a response with the GraphQL media type at every status code.
-  // Status 294 is the one that a generic HTTP client does not know.
+  // Clients read GraphQL bodies at every status. Generic HTTP clients do not know 294.
   test("a field error in a 294 response surfaces as a GraphQL error") {
     interceptGraphQL("nullable boom") {
       this.query(none, "query { nullableFail }", none, BaseSuite.ClientOption.Http)
     }
   }
 
-  // --- a result without data --------------------------------------------------
+  // --- result without data ----------------------------------------------------
 
-  // A result that carries no value comes from the parse stage, because the interpreter gives an
-  // execution failure the value `null`. The specification forbids a 2xx status for a response
-  // without a `data` entry.
+  // Only parse stage results have no value, because execution failures give `null`. The spec
+  // forbids 2xx without a `data` entry.
   test("a result without a value returns 422") {
     new HttpRouteHandler(
       TestService(ResponseStatusMapping),

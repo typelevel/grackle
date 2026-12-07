@@ -29,17 +29,17 @@ import grackle.QueryCompiler.IntrospectionLevel
 import grackle.ValidationFailure.Severity
 
 /**
- * The http4s routes of one Grackle mapping. Build one instance when the server starts.
+ * http4s routes of a Grackle mapping. Build one instance at server start.
  */
 trait GraphQLRoutes[F[_]] {
 
   /**
-   * HttpRoutes with GraphQL HTTP endpoint, web socket endpoint and GraphiQL Explorer.
+   * GraphQL HTTP and WebSocket endpoints, plus GraphiQL Explorer.
    */
   def routes(wsBuilder: WebSocketBuilder2[F]): HttpRoutes[F]
 
   /**
-   * HttpRoutes with GraphQL HTTP endpoint and GraphiQL Explorer but no web socket endpoint.
+   * GraphQL HTTP endpoint and GraphiQL Explorer, without WebSocket.
    */
   def httpRoutes: HttpRoutes[F]
 }
@@ -47,8 +47,17 @@ trait GraphQLRoutes[F[_]] {
 object GraphQLRoutes {
 
   /**
-   * Builds the routes of `mapping` and validates it. Raises `ValidationException` in `F` for a
-   * failure of `severity` or greater.
+   * Validates the mapping and builds its routes. Raises `ValidationException` in `F` on
+   * failure.
+   *
+   * @param mapping
+   *   mapping to serve
+   * @param authenticator
+   *   authenticates each client
+   * @param config
+   *   paths, policies and limits
+   * @param severity
+   *   lowest failure severity that fails validation
    */
   def apply[F[_]: Async: Logger: Tracer: Meter](
       mapping: Mapping[F],
@@ -60,8 +69,7 @@ object GraphQLRoutes {
       GraphQLService[F](mapping, severity).map(fromService(_, authenticator, config))
 
   /**
-   * Builds the routes of `mapping` without validating it. Use it when you validate the mapping
-   * yourself.
+   * Builds the routes without validation, for mappings that you validate yourself.
    */
   def unvalidated[F[_]: Async: Logger: Tracer: Meter](
       mapping: Mapping[F],

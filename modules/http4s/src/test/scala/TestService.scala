@@ -29,7 +29,7 @@ import grackle.Mapping
 import grackle.QueryCompiler.IntrospectionLevel
 
 /**
- * Service with no-op metrics and no mapping validation, for suites that do not test metrics.
+ * Service with no-op metrics and no validation, for suites that do not test metrics.
  */
 object TestService {
   def apply(mapping: Mapping[IO])(implicit tracer: Tracer[IO]): GraphQLService[IO] =
@@ -42,13 +42,13 @@ object TestService {
   }
 
   /**
-   * Runs `use` with an in-memory tracer. Returns the spans that finished.
+   * Runs `use` with an in-memory tracer. Returns the finished spans.
    */
   def finishedSpans(use: Tracer[IO] => IO[Any]): IO[List[SpanData]] =
     tracesTestkit.use(tk => tk.tracerProvider.get("test").flatMap(use) >> tk.finishedSpans)
 
   /**
-   * Compiles and runs a document in one request, as the web socket does. Subscriptions run to
+   * Compiles and runs a document in one request, like the WebSocket. Runs subscriptions to
    * their end.
    */
   def run(

@@ -32,7 +32,7 @@ import grackle.Result
 import grackle.circe.CirceMapping
 import grackle.syntax.*
 
-// Fields that end four ways: fine, slowly, with an internal error result, and with a thrown exception.
+// Fields that succeed, run slowly, give an internal error, or throw.
 object OutcomeMapping extends CirceMapping[IO] {
   val schema = schema"""
     type Query { ok: String!, slow: String!, broken: String!, throws: String! }
@@ -42,7 +42,7 @@ object OutcomeMapping extends CirceMapping[IO] {
   val SubscriptionType = schema.ref("Subscription")
 
   /**
-   * The time `slow` takes. On the virtual clock, its execution takes exactly this long.
+   * Duration of `slow`. Exact on the virtual clock.
    */
   val SlowTime: FiniteDuration = 50.millis
 
@@ -74,7 +74,7 @@ class FullDocumentSuite extends CatsEffectSuite {
   private val Hash = JAttributeKey.stringKey("graphql.document.hash")
   private val Processing = JAttributeKey.stringKey("graphql.processing.type")
 
-  // Runs `document` on the virtual clock with no enclosing span and returns the finished root span.
+  // Finished root span of `document`, run on the virtual clock without an enclosing span.
   private def run(
       document: String,
       slowQueryAfter: Option[FiniteDuration] = RoutesConfig.DefaultSlowQueryAfter.some
@@ -112,7 +112,7 @@ class FullDocumentSuite extends CatsEffectSuite {
     }
   }
 
-  // The root span of the request that `use` runs, on the virtual clock.
+  // Root span of the request that `use` runs, on the virtual clock.
   private def rootSpan(use: Tracer[IO] => IO[Unit]): IO[SpanData] =
     TestControl
       .executeEmbed(TestService.finishedSpans(use))
@@ -128,7 +128,7 @@ class FullDocumentSuite extends CatsEffectSuite {
         ResponseMediaType.GraphQL).oneOffGet(document, None, None, None).void
     }
 
-  // Runs `document` over an in-process web socket with `config`.
+  // Runs `document` over an in-process WebSocket with `config`.
   private def runWs(document: String, config: RoutesConfig): IO[SpanData] = {
     implicit val logger: Logger[IO] = BaseSuite.logger
     val subscribe = FromClient.Subscribe("1", GraphQLRequest(document))
@@ -181,7 +181,7 @@ class FullDocumentSuite extends CatsEffectSuite {
     run(doc).map { span => assertEquals(span.getAttributes.get(FullDocument), doc) }
   }
 
-  // The full document holds at most 64K characters.
+  // Cap: 64K characters.
   private val MaxLength = 64 * 1024
 
   test("A full document of 64K characters is not truncated.") {

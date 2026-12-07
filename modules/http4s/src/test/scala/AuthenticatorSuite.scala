@@ -35,7 +35,7 @@ class AuthenticatorSuite extends CatsEffectSuite {
   private def request(headers: Header.ToRaw*): Credentials[IO] =
     Credentials.Http(Request[IO](headers = Headers(headers*)))
 
-  // An HTTP request with an `Authorization` header that http4s cannot parse.
+  // HTTP request with an `Authorization` header that http4s cannot parse.
   private val malformedRequest: Credentials[IO] =
     request(Header.Raw(CIString("Authorization"), s"@@@ $Secret"))
 

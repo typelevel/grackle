@@ -33,7 +33,7 @@ import org.typelevel.otel4s.trace.Tracer
 
 import grackle.{Mapping, Result}
 
-// Spans of operations over an in-process web-socket connection.
+// Spans of operations over an in-process WebSocket.
 class ConnectionTracingSuite extends CatsEffectSuite {
 
   implicit val logger: Logger[IO] = BaseSuite.logger
@@ -41,9 +41,8 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   private def subscribe(id: String, query: String): FromClient =
     FromClient.Subscribe(id, GraphQLRequest(query))
 
-  // Runs `script` on an initialized connection under a `socket` span, which stands in for the
-  // span current when the server reads a frame. Runs on the virtual clock. Returns all finished
-  // spans.
+  // Finished spans of `script`, run on the virtual clock under a `socket` span. That span
+  // replaces the one that is current when the server reads a frame.
   private def spansFrom(mapping: Mapping[IO])(
       script: Connection[IO] => IO[Unit]): IO[List[SpanData]] =
     TestControl.executeEmbed {
@@ -70,7 +69,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   private val ErrorType = JAttributeKey.stringKey("error.type")
   private val Canceled = JAttributeKey.booleanKey("graphql.routes.canceled")
 
-  test("The span of a web-socket operation carries the operation id of the client.") {
+  test("The span of a WebSocket operation carries the operation id of the client.") {
     spansOf(subscribe("op-1", "query { echo(s: \"a\") }")).map { spans =>
       val op = spans
         .find(_.getName == "query")
@@ -79,8 +78,8 @@ class ConnectionTracingSuite extends CatsEffectSuite {
     }
   }
 
-  // No server span from http4s encloses a web-socket operation, so the root span is the server span.
-  test("The root span of a web-socket operation is a server span.") {
+  // No http4s server span encloses WebSocket operations, so the root span is the server span.
+  test("The root span of a WebSocket operation is a server span.") {
     spansOf(subscribe("op-1", "query { echo(s: \"a\") }")).map { spans =>
       val op = spans
         .find(_.getName == "query")
@@ -97,7 +96,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
   }
 
   test(
-    "Each event of a web-socket subscription carries the operation id as graphql.subscription.id."
+    "Each event of a WebSocket subscription carries the operation id as graphql.subscription.id."
   ) {
     spansOf(subscribe("sub-1", "subscription { echo(s: \"a\") }")).map { spans =>
       val events = spans.filter(_.getName == "GraphQL Subscription Event")
@@ -112,7 +111,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
     }
   }
 
-  test("A compile error over a web socket ends the root span with an error.") {
+  test("A compile error over a WebSocket ends the root span with an error.") {
     spansOf(subscribe("op-2", "query { nope }")).map { spans =>
       // The document parses, so the root span takes the operation type as its name.
       val root = spans
@@ -128,7 +127,7 @@ class ConnectionTracingSuite extends CatsEffectSuite {
     spansOf(subscribe("op-5", "subscription { ticks }"), subscribe("op-5", "query { slow }"))
       .map { spans =>
         val roots = spans.filter(_.getAttributes.get(OperationId) == "op-5")
-        // The close of the connection ends the first operation, with no error.
+        // Closing the connection ends the first operation, without an error.
         assertEquals(roots.map(_.getName).toSet, Set("subscription", "query"))
         val first = roots.find(_.getName == "subscription").get
         val duplicate = roots.find(_.getName == "query").get

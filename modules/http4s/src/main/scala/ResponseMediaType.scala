@@ -26,18 +26,15 @@ import org.http4s.headers.{`Content-Type`, Accept}
 import grackle.Problem
 
 /**
- * The media type that the server selected for a response, as described by the GraphQL over HTTP
- * specification.
+ * Selected media type of a response, per the GraphQL over HTTP specification.
  *
  * See https://github.com/graphql/graphql-over-http/blob/main/spec/GraphQLOverHTTP.md
  */
 private[http4s] sealed trait ResponseMediaType {
 
   /**
-   * The `Content-Type` header of a response with the given status.
-   *
-   * The specification asks for the GraphQL media type, except that a 2xx response to a legacy
-   * client carries `application/json`.
+   * `Content-Type` for `status`: the GraphQL media type, except `application/json` for 2xx
+   * responses to legacy clients.
    */
   def contentType(status: Status): `Content-Type` = {
     val mediaType =
@@ -48,11 +45,8 @@ private[http4s] sealed trait ResponseMediaType {
   }
 
   /**
-   * The status of a response that has both a `data` entry and an `errors` entry.
-   *
-   * The specification recommends status 294 together with the GraphQL media type, which gives
-   * the status its meaning. A legacy client does not get that media type on a 2xx response, so
-   * it gets status 200 instead.
+   * Status for responses with both `data` and `errors`: 294. Legacy clients get 200, because
+   * they do not get the GraphQL media type that gives 294 its meaning.
    */
   def partialSuccessStatus: Status = this match {
     case ResponseMediaType.GraphQL => ResponseMediaType.PartialSuccess
@@ -60,19 +54,19 @@ private[http4s] sealed trait ResponseMediaType {
   }
 
   /**
-   * A response with the given status and the given GraphQL response body.
+   * Response with a GraphQL response `body`.
    */
   def response[F[_]](status: Status, body: Json): Response[F] =
     Response[F](status).withEntity(body).withContentType(contentType(status))
 
   /**
-   * A response that carries the given error messages and no data.
+   * Response with error messages and no data.
    */
   def errorResponse[F[_]](status: Status, messages: NonEmptyList[String]): Response[F] =
     response[F](status, Json.obj("errors" -> messages.toList.map(m => Problem(m)).asJson))
 
   /**
-   * A response that carries one error message and no data.
+   * Response with one error message and no data.
    */
   def errorResponse[F[_]](status: Status, message: String): Response[F] =
     errorResponse[F](status, NonEmptyList.one(message))
@@ -81,28 +75,28 @@ private[http4s] sealed trait ResponseMediaType {
 private[http4s] object ResponseMediaType {
 
   /**
-   * The client accepts `application/graphql-response+json`.
+   * Client accepts `application/graphql-response+json`.
    */
   case object GraphQL extends ResponseMediaType
 
   /**
-   * The client accepts `application/json` but not `application/graphql-response+json`. The
-   * specification calls such a client a legacy client.
+   * Client prefers `application/json`, or sends no `Accept` header. The specification calls it
+   * a legacy client.
    */
   case object LegacyJson extends ResponseMediaType
 
   /**
-   * The media type for a GraphQL response.
+   * Media type of GraphQL responses.
    */
   val GraphQLResponseJson: MediaType = MediaType.`application/graphql-response+json`
 
   /**
-   * The media type for a GraphQL request body, and for a response to a legacy client.
+   * Media type of request bodies, and of responses to legacy clients.
    */
   val Json: MediaType = MediaType.application.json
 
   /**
-   * Status code 294, when the response has both a `data` entry and an `errors` entry.
+   * Status for responses with both `data` and `errors`.
    */
   val PartialSuccess: Status =
     Status
@@ -110,9 +104,8 @@ private[http4s] object ResponseMediaType {
       .getOrElse(throw new AssertionError("294 Partial Success is a valid status code"))
 
   /**
-   * The highest q value that the `Accept` header gives to the media type. A media range that
-   * includes the media type counts. The result is `None` when the client does not accept the
-   * media type.
+   * Highest q value that `Accept` gives the media type, media ranges included. `None` if the
+   * client does not accept it.
    */
   def priority(accept: Accept, mediaType: MediaType): Option[QValue] =
     accept
@@ -123,11 +116,8 @@ private[http4s] object ResponseMediaType {
       .maximumOption
 
   /**
-   * Select the media type of a response from the `Accept` header of the request.
-   *
-   * A request without an `Accept` header comes from a legacy client.
-   *
-   * A result of `Left` carries an error message for a 406 response.
+   * Selects the response media type from `Accept`. No header means a legacy client. `Left` is
+   * the error message for a 406 response.
    */
   def negotiateOrError(headers: Headers): Either[String, ResponseMediaType] =
     headers.get[Accept] match {

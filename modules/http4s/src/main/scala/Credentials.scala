@@ -20,22 +20,23 @@ import org.http4s.{Header, Request}
 import org.http4s.headers.Authorization
 
 /**
- * Credentials of a client, from an HTTP request or a web socket payload.
- *
- * @param source
- *   the transport name, for log messages
- * @param authorizationField
- *   the `Authorization` field name, for messages to the client
+ * Client credentials, from an HTTP request or a WebSocket payload.
  */
 sealed trait Credentials[F[_]] {
   import Credentials.*
 
+  /**
+   * Transport name, for log messages.
+   */
   private[http4s] def source: String
 
+  /**
+   * `Authorization` field name, for client messages.
+   */
   private[http4s] def authorizationField: String
 
   /**
-   * The raw `Authorization` value, or `None` if the client sent none. The value is not parsed.
+   * Raw, unparsed `Authorization` value. `None` if the client sent none.
    */
   def authorization: Option[String] =
     this match {
@@ -47,8 +48,8 @@ sealed trait Credentials[F[_]] {
 object Credentials {
 
   /**
-   * An HTTP request of a query or a mutation. Read headers or cookies, not the body. The routes
-   * read the body after authentication.
+   * HTTP request of a query or mutation. Read only headers or cookies, because the routes read
+   * the body after authentication.
    */
   final case class Http[F[_]](request: Request[F]) extends Credentials[F] {
     private[http4s] def source: String = "HTTP request"
@@ -56,7 +57,7 @@ object Credentials {
   }
 
   /**
-   * The payload of the `connection_init` message of a web socket, or `None` if it has none.
+   * `connection_init` payload of a WebSocket, if any.
    */
   final case class WebSocket[F[_]](payload: Option[JsonObject]) extends Credentials[F] {
     private[http4s] def source: String = "connection_init"

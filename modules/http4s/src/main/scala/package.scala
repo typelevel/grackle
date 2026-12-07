@@ -23,11 +23,10 @@ import org.typelevel.otel4s.trace.Tracer
 import grackle.{Problem, Result}
 import grackle.Result.*
 
-// Extract W3C trace context headers (traceparent, tracestate) from the GraphQL
-// `extensions` object so otel4s can re-parent spans on the client.
 package object http4s {
 
-// Only join a remote context when the client sent one. Otherwise keep the current span context.
+  // Joins the trace context (`traceparent`) that the client sent in `extensions`, so that spans
+  // re-parent on the client. Without one, keeps the current span context.
   private[http4s] def joinRemote[F[_], A](extensions: Option[JsonObject])(fa: F[A])(
       implicit T: Tracer[F]): F[A] = {
     val carrier = extensions.fold(Map.empty[String, String]) {
@@ -36,12 +35,12 @@ package object http4s {
     if (carrier.contains("traceparent")) T.joinOrRoot(carrier)(fa) else fa
   }
 
-// The errors of an operation that failed with an exception.
+  // Errors of an operation that raised an exception.
   private[http4s] def problemsOf(error: Throwable): NonEmptyChain[Problem] =
     NonEmptyChain.one(Problem(s"Internal Error: ${error.getMessage}"))
 
-// The message for a result of the operation `id`. A `Left` is an `error` message, which ends the
-// operation.
+  // Server message for a result of operation `id`. `Left` is an `error` message, which ends the
+  // operation.
   private[http4s] def mkFromServer(
       r: Result[Json],
       id: String): Either[FromServer, FromServer] =

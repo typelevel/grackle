@@ -23,9 +23,8 @@ import org.http4s.MediaType.{`application/graphql-response+json`, application}
 import org.http4s.circe.*
 import org.http4s.headers.{`Content-Type`, Accept}
 
-// The routes select the media type of the response from the `Accept` header. `NegotiateSuite`
-// covers the selection itself. These tests cover the wiring: the selected media type reaches the
-// `Content-Type` header, and a failed selection gives status 406.
+// Wiring of `Accept` negotiation: media type in `Content-Type`, or status 406.
+// `NegotiateSuite` covers the selection itself.
 class ResponseMediaTypeSuite extends BaseSuite {
 
   val graphQLService: GraphQLService[IO] =
@@ -34,7 +33,7 @@ class ResponseMediaTypeSuite extends BaseSuite {
   private val GraphQLJson = "application/graphql-response+json"
   private val LegacyJson = "application/json"
 
-  // POST a query with the given `Accept` header value.
+  // POSTs a query with the given `Accept` value.
   private def post(
       accept: String,
       query: String = "query { ping }"): IO[(Status, Option[MediaType], String)] =

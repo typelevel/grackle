@@ -22,7 +22,7 @@ import cats.implicits.*
 import io.circe.Json
 import io.circe.literal.*
 
-// This suite tests that variables make it through.
+// Variables reach execution.
 
 class VariablesSuite extends BaseSuite {
   val graphQLService: GraphQLService[IO] =

@@ -20,12 +20,12 @@ import org.typelevel.otel4s.Attributes
 import grackle.Env
 
 /**
- * Everything the routes know about one request, or about one web socket.
+ * Context of one request or WebSocket.
  *
  * @param env
- *   the env added to the Grackle elaborators
+ *   env for the Grackle elaborators
  * @param attributes
- *   the attributes added to the OTEL span of every operation of the request
+ *   attributes for the OTEL span of each operation
  */
 final case class RequestContext(env: Env, attributes: Attributes = Attributes.empty)
 

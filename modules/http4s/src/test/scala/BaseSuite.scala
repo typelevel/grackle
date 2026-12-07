@@ -59,8 +59,7 @@ object BaseSuite {
 
   val logger: Logger[IO] = Slf4jLogger.getLoggerFromName("grackle-http4s-test")
 
-  // An in-process connection and its reply queue. There is no socket and no server, so a test
-  // can send client messages to the connection and read the replies straight off the queue.
+  // In-process connection and reply queue, to test messages without a socket or server.
   def connectionResource(
       service: GraphQLService[IO],
       authenticator: Authenticator[IO] = Authenticator.open[IO],
@@ -73,7 +72,7 @@ object BaseSuite {
       conn <- Connection[IO](new AuthResolver(service, authenticator, config), queue)
     } yield (conn, queue)
 
-  // a runtime that is constructed the same as global, but lets us see unhandled errors (above)
+  // Like the global runtime, but shows unhandled errors (above).
   val runtime: IORuntime = {
     val (compute, _, _) =
       IORuntime.createWorkStealingComputeThreadPool(reportFailure = reportFailure)
@@ -89,10 +88,10 @@ abstract class BaseSuite extends CatsEffectSuite {
   /* Subclasses must implement. */
   def graphQLService: GraphQLService[IO]
 
-  /* Subclasses override this when they test authentication. */
+  /* Override to test authentication. */
   def authenticator: Authenticator[IO] = Authenticator.open[IO]
 
-  /* Subclasses override this when they test a policy, a path, or the keepalive interval. */
+  /* Override to test policies, paths or keepalive. */
   def routesConfig: RoutesConfig = RoutesConfig.Default
 
   override lazy val munitIoRuntime: IORuntime = BaseSuite.runtime
@@ -110,7 +109,7 @@ abstract class BaseSuite extends CatsEffectSuite {
       .build
   }
 
-  // The URI of the endpoint at the given path. The path can have more than one segment.
+  // URI of the endpoint at `path`, which can have more than one segment.
   protected def endpointUri(svr: Server, path: String): Http4sUri =
     svr
       .baseUri
@@ -128,7 +127,7 @@ abstract class BaseSuite extends CatsEffectSuite {
     endpointUri(svr, routesConfig.wsPath.getOrElse(routesConfig.graphQLPath))
       .copy(scheme = Http4sUri.Scheme.unsafeFromString("ws").some)
 
-  // A handshake request for the WebSocket endpoint, with the subprotocol that the server requires.
+  // WebSocket handshake request with the required subprotocol.
   protected def wsRequest(svr: Server): WSRequest =
     WSRequest(wsUri(svr)).withHeaders(WsRouteHandler.SubprotocolHeaders)
 
@@ -139,9 +138,8 @@ abstract class BaseSuite extends CatsEffectSuite {
     WsTestClient.connect(wsClientFixture(), wsUri(svr), ps)
   }
 
-  // Send a request to the GraphQL endpoint without any client-side interpretation, and return
-  // the status, the headers and the body text of the response. Use this to assert on the parts
-  // of the response that a GraphQL client hides, such as the status code and the media type.
+  // Status, headers and body text of a raw request. For assertions on what GraphQL clients
+  // hide, such as the status code and media type.
   protected def rawResponse(
       mkRequest: Http4sUri => Request[IO]): IO[(Status, Headers, String)] =
     Resource
@@ -150,7 +148,7 @@ abstract class BaseSuite extends CatsEffectSuite {
         httpClientFixture().run(mkRequest(endpointUri(svr, routesConfig.graphQLPath))))
       .use(resp => resp.bodyText.compile.string.map((resp.status, resp.headers, _)))
 
-  // Like `rawResponse`, with the body parsed as JSON. A body that is not JSON becomes `Json.Null`.
+  // Like `rawResponse`, with the body as JSON. Non-JSON bodies become `Json.Null`.
   protected def jsonResponse(mkRequest: Http4sUri => Request[IO]): IO[(Status, Headers, Json)] =
     rawResponse(mkRequest).map {
       case (status, headers, text) =>
@@ -161,16 +159,15 @@ abstract class BaseSuite extends CatsEffectSuite {
   protected def jsonGet(params: (String, String)*): IO[(Status, Headers, Json)] =
     jsonResponse(uri => Request[IO](Method.GET, uri.withQueryParams(params.toMap)))
 
-  // The `errors` list of a response body, or an empty list if there is none.
+  // `errors` list of a response body, or empty.
   protected def errorsOf(body: Json): List[Json] =
     body.hcursor.downField("errors").as[List[Json]].getOrElse(Nil)
 
-  // The messages of the `errors` list of a response body.
+  // Error messages of a response body.
   protected def messagesOf(body: Json): List[String] =
     errorsOf(body).flatMap(_.hcursor.downField("message").as[String].toOption)
 
-  // Assert that the response carries the GraphQL media type and a non-empty `errors` list, that
-  // each error has a message, and that it carries no `data` entry.
+  // Asserts the GraphQL media type, a non-empty `errors` list with messages, and no `data`.
   protected def assertErrorBody(headers: Headers, body: Json): Unit = {
     val contentType = headers.get[`Content-Type`].map(_.mediaType)
     assertEquals(contentType, `application/graphql-response+json`.some)
@@ -184,15 +181,13 @@ abstract class BaseSuite extends CatsEffectSuite {
     }
   }
 
-  // Opens a raw WebSocket to the WebSocket endpoint, sends the frames, and returns the first `count`
-  // frames that the server sends. The stream stops early if the server closes the socket. Use this
-  // to send frames that a GraphQL client cannot send, such as a fragment or a message that is not
-  // valid JSON.
+  // Sends raw frames and returns the first `count` server frames, or fewer if the socket
+  // closes. For frames that GraphQL clients cannot send, such as fragments or invalid JSON.
   protected def rawWsFrames(count: Int)(frames: WSFrame*): IO[List[WSFrame]] =
     Resource
       .eval(IO(serverFixture()))
       .flatMap(svr => wsClientFixture().connect(wsRequest(svr)))
-      // The client queues every frame that arrives, so a send before the read loses nothing.
+      // The client queues incoming frames, so sends before the read lose nothing.
       .use(conn =>
         conn.sendMany(frames.toList) *> conn.receiveStream.take(count.toLong).compile.toList)
       .timeout(10.seconds)
@@ -208,7 +203,7 @@ abstract class BaseSuite extends CatsEffectSuite {
       "ws-client",
       JdkWSClient.simple[IO].map(WsTestClient.closingCleanly))
 
-  // The clients come first, so that munit closes them before it stops the server.
+  // Clients come first, so that munit closes them before the server stops.
   override def munitFixtures =
     List(httpClientFixture, wsClientFixture, serverFixture)
 
@@ -259,8 +254,8 @@ abstract class BaseSuite extends CatsEffectSuite {
       }.unNone
     }
 
-  // Allocates a subscription on an open connection. Returns the result stream and the
-  // client-side cleanup action, which sends `complete` from client to server, separately.
+  // Subscribes on an open connection. Returns the results and, separately, the cleanup that
+  // sends `complete`.
   protected def allocateSubscription(
       conn: WsTestClient,
       query: String,
@@ -271,8 +266,8 @@ abstract class BaseSuite extends CatsEffectSuite {
       case (responses, cleanup) => (dataOf(responses, onError), cleanup)
     }
 
-  // Opens a connection and allocates a subscription on it. The Resource manages the
-  // connection lifetime. The returned cleanup action ends only the subscription.
+  // Opens a connection and subscribes. The Resource owns the connection. The cleanup ends only
+  // the subscription.
   protected def openSubscription(
       bearerToken: Option[String],
       query: String,

@@ -18,20 +18,19 @@ package grackle.http4s
 import org.http4s.Uri.Path
 
 /**
- * The path of an endpoint, as set in `RoutesConfig`. The path can have more than one segment,
- * for example `api/graphql`. The `Root / "..."` extractor of the DSL matches one segment only.
+ * Endpoint path from `RoutesConfig`. Can have more than one segment, such as `api/graphql`,
+ * which the `Root / "..."` extractor of the DSL cannot match.
  */
 private[http4s] final case class RoutePath(segments: Vector[String], endsWithSlash: Boolean) {
 
   /**
-   * The path relative to the root, with each segment encoded.
+   * Encoded path, relative to the root.
    */
   val path: Path =
     Path(segments.map(Path.Segment(_)), absolute = false, endsWithSlash = endsWithSlash)
 
   /**
-   * Matches the path of a request. The match compares decoded segments, so an encoded `/` in
-   * the request (`%2F`) does not split a segment.
+   * Matches decoded segments, so an encoded `/` (`%2F`) does not split a segment.
    */
   def unapply(requestPath: Path): Boolean =
     requestPath.endsWithSlash == endsWithSlash &&
@@ -39,7 +38,7 @@ private[http4s] final case class RoutePath(segments: Vector[String], endsWithSla
       requestPath.segments.corresponds(segments)(_.decoded() == _)
 
   /**
-   * The absolute path, for a span name. For example `/api/graphql`.
+   * Absolute path, such as `/api/graphql`. Used in span names.
    */
   override def toString: String =
     path.toAbsolute.renderString

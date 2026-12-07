@@ -18,9 +18,8 @@ package grackle.http4s
 import scala.concurrent.duration.*
 
 /**
- * The graphql-transport-ws protocol permits a `ping` message in both directions. The receiver
- * must reply with a `pong` as soon as possible. A `ping` can arrive at any time on an open
- * socket, so the reply does not depend on the connection state.
+ * Either side can send `ping` at any time, and the receiver must reply with `pong`. So the
+ * reply does not depend on the connection state.
  */
 final class ConnectionPingSuite extends ConnectionSuite {
 

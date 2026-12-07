@@ -15,24 +15,28 @@
 
 package grackle.http4s
 
+import cats.syntax.all.*
+
 private[http4s] object GraphiQL {
 
   /**
    * GraphiQL Explorer HTML page.
    *
+   * @param graphQLPath
+   *   path of the GraphQL endpoint
    * @param wsPath
-   *   the path of the web socket endpoint. With `None`, the page has no subscription client.
+   *   path of the WebSocket endpoint. With `None`, the page has no subscription client.
    */
   def apply(
       graphQLPath: String,
       wsPath: Option[String]
   ): String = {
-    // Without a web socket endpoint, the page does not load graphql-ws.
     val subscriptionClient =
       wsPath.fold("")(p => s"subscriptionClient: createClient({ url: '$p' }),")
-    val wsImport = wsPath.fold("")(_ => "import { createClient } from 'graphql-ws';")
-    val wsImportMap =
-      wsPath.fold("")(_ => """"graphql-ws": "https://esm.sh/graphql-ws@6.4.2",""")
+    val (wsImport, wsImportMap) = wsPath.foldMap(_ =>
+      (
+        "import { createClient } from 'graphql-ws';",
+        """"graphql-ws": "https://esm.sh/graphql-ws@6.4.2","""))
     // https://github.com/graphql/graphiql/tree/main/examples/graphiql-cdn
     s"""|<!doctype html>
         |<html lang="en">

@@ -26,8 +26,8 @@ import org.http4s.headers.Authorization
 import grackle.{Env, Result}
 import grackle.QueryCompiler.IntrospectionLevel
 
-// What the routes do with a client that sends no credentials or a rejected token.
-// `RequestContextSuite` covers an accepted token.
+// Clients without credentials, or with a rejected token. See `RequestContextSuite` for
+// accepted tokens.
 class AnonymousSuite extends BaseSuite {
   import BaseSuite.ClientOption.*
 
@@ -42,7 +42,7 @@ class AnonymousSuite extends BaseSuite {
       case Some(_) => IO.pure(Auth.Denied("bad token"))
     }
 
-  // --- an anonymous client ------------------------------------------------------
+  // --- anonymous client ---------------------------------------------------------
 
   test("[http] An anonymous client reads the schema.") {
     query(None, "query { __schema { queryType { name } } }", None, Http).map(j =>
@@ -62,10 +62,9 @@ class AnonymousSuite extends BaseSuite {
     query(None, "query { __schema { queryType { name } } }", None, Ws).void
   }
 
-  // --- a rejected token ---------------------------------------------------------
+  // --- rejected token -----------------------------------------------------------
 
-  // The 403 response carries a well-formed GraphQL response with the GraphQL media type, so the
-  // client reads the body and reports the errors in it.
+  // 403 responses have a GraphQL body and media type, so that clients can report the errors.
   test("[http] A rejected token gives 403 with the GraphQL media type and an errors body.") {
     jsonResponse { uri =>
       Request[IO](Method.POST, uri)
@@ -85,22 +84,21 @@ class AnonymousSuite extends BaseSuite {
     ).map {
       case List(WSFrame.Close(code, reason)) =>
         assertEquals(code, 4403)
-        // `GraphQLWSError.Forbidden` writes the reason as `s"Forbidden: $msg"`.
+        // `GraphQLWsError.Forbidden` writes the reason as `s"Forbidden: $msg"`.
         assertEquals(reason, "Forbidden: bad token")
       case other =>
         fail(s"Expected one close frame, got $other")
     }
   }
 
-  // --- the introspection mapping ------------------------------------------------
+  // --- introspection mapping ----------------------------------------------------
 
-  // The introspection mapping is what an anonymous client sees under `AnonymousPolicy.IntrospectionOnly`.
-  // The HTTP tests above cover the query type. These tests cover the mutation and the subscription
-  // root types directly, because the mapping lists the root types one by one.
+  // What anonymous clients see under `IntrospectionOnly`. The HTTP tests cover the query type.
+  // These cover mutation and subscription, because the mapping lists each root type.
   private lazy val introspectionOnly: GraphQLService[IO] =
     TestService(IntrospectionMapping[IO](TestMapping.schema))
 
-  // Compiles the document with the introspection mapping and asserts the message of the refusal.
+  // Compiles with the introspection mapping and asserts the refusal message.
   private def assertRejects(
       query: String,
       message: String,

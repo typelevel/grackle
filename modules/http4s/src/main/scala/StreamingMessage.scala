@@ -23,16 +23,16 @@ import io.circe.syntax.*
 import grackle.Problem
 
 /**
- * A GraphQL request, as the payload of a `subscribe` message.
+ * payload of a WebSocket `subscribe` message.
  *
  * @param query
- *   the GraphQL document
+ *   GraphQL document
  * @param operationName
- *   the operation of the document to run
+ *   operation of the document to run
  * @param variables
- *   the values of the variables of the operation
+ *   variable values of the operation
  * @param extensions
- *   the values of protocol extensions
+ *   protocol extension values
  */
 private[http4s] final case class GraphQLRequest(
     query: String,
@@ -55,7 +55,7 @@ private[http4s] object GraphQLRequest {
 }
 
 /**
- * A message from the client, in the GraphQL over WebSocket protocol.
+ * Client message of the GraphQL over WebSocket protocol.
  *
  * @see
  *   https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md
@@ -73,7 +73,7 @@ private[http4s] sealed trait FromClient {
 private[http4s] object FromClient {
 
   /**
-   * Starts the communication. `payload` carries the connection parameters of the client.
+   * Starts the communication. `payload` has the connection parameters.
    */
   final case class ConnectionInit(payload: Option[JsonObject] = None) extends FromClient
 
@@ -83,22 +83,21 @@ private[http4s] object FromClient {
   case object Ping extends FromClient
 
   /**
-   * The reply to a `ping` message, or a heartbeat.
+   * Reply to a `ping`, or a heartbeat.
    */
   case object Pong extends FromClient
 
   /**
-   * Starts the GraphQL operation `payload` with the id `id`.
+   * Starts operation `payload` with id `id`.
    */
   final case class Subscribe(id: String, payload: GraphQLRequest) extends FromClient
 
   /**
-   * Stops the operation with the id `id`.
+   * Stops operation `id`.
    */
   final case class Complete(id: String) extends FromClient
 
-  // The protocol makes the payload of a `ping` and of a `pong` message an optional JSON object.
-  // The server does not use it, but a payload of another type makes the message invalid.
+  // `ping` and `pong` payloads are unused, but must be JSON objects if present.
   private def withoutPayload(message: FromClient): Decoder[FromClient] =
     Decoder.instance(_.get[Option[JsonObject]]("payload").as(message))
 
@@ -117,7 +116,7 @@ private[http4s] object FromClient {
 }
 
 /**
- * A message from the server, in the GraphQL over WebSocket protocol.
+ * Server message of the GraphQL over WebSocket protocol.
  *
  * @see
  *   https://github.com/enisdenjo/graphql-ws/blob/master/PROTOCOL.md
@@ -135,34 +134,34 @@ private[http4s] sealed trait FromServer {
 private[http4s] object FromServer {
 
   /**
-   * Accepts the `connection_init` message of the client.
+   * Accepts `connection_init`.
    */
   case object ConnectionAck extends FromServer
 
   /**
-   * The reply to a `ping` message of the client.
+   * Reply to a client `ping`.
    */
   case object Pong extends FromServer
 
   /**
-   * A result of the operation with the id `id`: its data, and the errors of its fields.
+   * Result of operation `id`: data and field errors.
    */
   final case class Next(id: String, data: Json, errors: Chain[Problem]) extends FromServer
 
   /**
-   * The operation with the id `id` failed. No message for this operation follows.
+   * Operation `id` failed. No more messages follow for it.
    */
   final case class Error(id: String, errors: NonEmptyChain[Problem]) extends FromServer
 
   /**
-   * The operation with the id `id` ended. No message for this operation follows.
+   * Operation `id` ended. No more messages follow for it.
    */
   final case class Complete(id: String) extends FromServer
 
   private def message(msg: FromServer, fields: (String, Json)*): Json =
     Json.fromFields(("type" -> msg.`type`.asJson) +: fields)
 
-  // The payload of a `next` message is a GraphQL response.
+  // `next` payloads are GraphQL responses.
   private def response(data: Json, errors: Chain[Problem]): Json =
     Json.fromFields(
       NonEmptyChain

@@ -20,19 +20,16 @@ import scala.concurrent.duration.*
 import cats.effect.IO
 
 /**
- * The operations of one connection, each with a client-provided id. The graphql-transport-ws
- * protocol lets a client run more than one operation at a time. A client `complete` message
- * stops the operation with that id, and the protocol reserves close code 4409 for a `subscribe`
- * message that reuses an active id. This suite runs on the virtual clock: `slow` produces one
- * result after 10 seconds, and `ticks` never ends. A mutation takes the same path as a query on
- * a socket.
+ * Client `complete` and duplicate ids (close code 4409) for concurrent operations. `slow` gives
+ * one result after 10 virtual seconds, and `ticks` never ends. Mutations take the same path as
+ * queries on a socket.
  */
 final class OperationCancelSuite extends ConnectionSuite {
 
   private def slowQuery(id: String): FromClient =
     subscribe(id, "query { slow }")
 
-  // The settle time gives every started operation time to finish.
+  // Lets all started operations finish.
   private def replies(ms: FromClient*): IO[List[Reply]] =
     repliesAfter(1.hour)(ms*)
 
@@ -49,7 +46,7 @@ final class OperationCancelSuite extends ConnectionSuite {
   private def countComplete(id: String)(rs: List[Reply]): Int =
     rs.count(_ == Reply.Send(FromServer.Complete(id)))
 
-  // Every message that carries an operation id: `next`, `error` and `complete`.
+  // Messages with an operation id: `next`, `error` and `complete`.
   private def hasId(id: String)(r: Reply): Boolean = r match {
     case Reply.Send(FromServer.Next(`id`, _, _)) => true
     case Reply.Send(FromServer.Error(`id`, _)) => true
@@ -58,12 +55,11 @@ final class OperationCancelSuite extends ConnectionSuite {
   }
 
   private val alreadyExists: Reply =
-    Reply.CloseWith(GraphQLWSError.SubscriberAlreadyExists("1"))
+    Reply.CloseWith(GraphQLWsError.SubscriberAlreadyExists("1"))
 
-  // --- a client complete ----------------------------------------------------------
+  // --- client complete ------------------------------------------------------------
 
-  // The client stopped listening, so the server sends nothing at all for the id: no result and
-  // no `complete` either.
+  // The client stopped listening, so the server sends nothing for the id, not even `complete`.
   test("a client complete cancels a running query and sends nothing for its id") {
     replies(slowQuery("1"), complete("1")).map { obt =>
       assert(!obt.exists(hasId("1")), s"expected no message for the canceled query, got $obt")
@@ -95,8 +91,7 @@ final class OperationCancelSuite extends ConnectionSuite {
         obt.count(isNext("1")),
         1,
         s"expected one result for the second query, got $obt")
-      // Only the second query completes. A `complete` from the cancel would end the second
-      // query on the client before its result arrived.
+      // Only the second query completes. A `complete` from the cancel would end it too early.
       assertEquals(countComplete("1")(obt), 1, s"expected one complete for id 1, got $obt")
     }
   }
@@ -108,7 +103,7 @@ final class OperationCancelSuite extends ConnectionSuite {
     }
   }
 
-  // --- a duplicate id, close code 4409 ----------------------------------------------
+  // --- duplicate id, close code 4409 ------------------------------------------------
 
   test(
     "a second subscribe with an active id closes the socket with code 4409 and ends the reply stream") {

@@ -40,17 +40,32 @@ import grackle.{Ast, Operation, Problem, Result}
 import grackle.Problem.PathSegment
 
 /**
- * Telemetry of one GraphQL request: the root span (`graphql.server` in the semantic
- * conventions), its phase spans, and the request metrics. Errors are `graphql.error` events on
- * the span of the work that failed. Compile and execution errors go on the root span,
- * subscription event errors on the event span.
+ * Telemetry of one GraphQL request: root span, phase spans and metrics. `graphql.error` events
+ * go on the span of the failed work: the root span, or a subscription event span. The root span
+ * takes the operation type as name, if known. Callers must call `end`.
  *
- * The root span starts as `GraphQL Operation`, and takes the operation type as name once the
- * document compiles. A document that parses but does not compile still gives the root span the
- * type of the operation it selects. The caller must call `end`.
- *
+ * @param metrics
+ *   request metric instruments
+ * @param ctx
+ *   context of the request
+ * @param document
+ *   GraphQL document, as sent
+ * @param operationName
+ *   operation to run, as sent
  * @param parsedDocument
- *   the parsed document, if it parses. Lazy, because only the failure paths need it.
+ *   `None` if the document does not parse. Lazy, because only failure paths need it.
+ * @param clientOperationId
+ *   operation id from a WebSocket client
+ * @param hashAttribute
+ *   `graphql.document.hash`. Lazy, because no-op tracers never read it.
+ * @param nameAttribute
+ *   `graphql.operation.name`, if the name is not empty
+ * @param span
+ *   root span, which `end` ends
+ * @param startedAt
+ *   monotonic start time, for `request.duration`
+ * @param state
+ *   errors and progress so far
  * @see
  *   https://github.com/open-telemetry/semantic-conventions/pull/3515
  */
@@ -70,16 +85,16 @@ private[http4s] final class OperationTrace[F[_]] private (
   import OperationTrace.*
 
   /**
-   * True if the document parses, to tell syntax errors from validation errors.
+   * True if the document parses. Separates syntax errors from validation errors.
    */
   val documentParses: Eval[Boolean] = parsedDocument.map(_.isDefined)
 
-  // The operation type of a document that parses but does not compile
+  // Operation type of a document that parses but does not compile
   private def documentOperationType: Option[GraphqlOperationTypeValue] =
     parsedDocument.value.flatMap(operationTypeOf(_, operationName))
 
   /**
-   * Runs `fa` under the root span. Needed because the root span is unmanaged.
+   * Runs `fa` under the root span. The span is unmanaged, so nothing else makes it current.
    */
   private val inRoot: F ~> F =
     new (F ~> F) { def apply[A](fa: F[A]): F[A] = T.childScope(span.context)(fa) }
@@ -93,14 +108,13 @@ private[http4s] final class OperationTrace[F[_]] private (
   private def recordFullDocument: F[Unit] =
     span.addAttribute(fullDocument)
 
-  // An exception on the root span. It always carries the full document.
+  // Root span exceptions always carry the full document.
   private def recordThrowable(
       e: Throwable,
       opType: Option[GraphqlOperationTypeValue]): F[Unit] =
     recordFullDocument >> recordOnRoot(throwableErrors(e, opType))
 
-  // Counts the request as active from here, because `request.active` needs the operation type on
-  // both the increment and the decrement.
+  // `request.active` needs the operation type on increment and decrement, so it starts here.
   private def identify(opType: GraphqlOperationTypeValue): F[Unit] = {
     val attr = GraphqlOperationType(opType)
     state.update(_.copy(opType = opType.some)) >>
@@ -110,9 +124,15 @@ private[http4s] final class OperationTrace[F[_]] private (
   }
 
   /**
-   * Runs `compile` under a `GraphQL Document Validation` span. Compile errors go on the root
-   * span, also when `compile` raises. `compileErrorType` gives the `error.type` of a compile
-   * failure.
+   * Compiles under a `GraphQL Document Validation` span. Compile errors go on the root span,
+   * also when `compile` raises.
+   *
+   * @param opType
+   *   operation type of a compiled operation
+   * @param compileErrorType
+   *   `error.type` of a compile failure
+   * @param compile
+   *   compiles the document
    */
   def validation(
       opType: Operation => GraphqlOperationTypeValue,
@@ -142,8 +162,7 @@ private[http4s] final class OperationTrace[F[_]] private (
           ).as(r)
       }
 
-  // Runs `compile` under a `GraphQL Document Validation` span. Also returns the `error.type` of
-  // a failure.
+  // Validation span only. Also returns the `error.type` of a failure.
   private def validationSpan(compileErrorType: List[Problem] => String)(
       compile: F[Result[Operation]]): F[(Result[Operation], Option[String])] =
     T.spanBuilder(ValidationSpanName)
@@ -162,8 +181,12 @@ private[http4s] final class OperationTrace[F[_]] private (
       }
 
   /**
-   * Records a rejection, for example of a subscription over HTTP. The message is the only error
-   * of the request.
+   * Records a rejection, for example of a subscription over HTTP.
+   *
+   * @param message
+   *   only error of the request
+   * @param errorType
+   *   `error.type` of the rejection
    */
   def reject(message: String, errorType: String = OperationNotSupported): F[Unit] =
     state
@@ -171,8 +194,15 @@ private[http4s] final class OperationTrace[F[_]] private (
       .flatMap(s => recordOnRoot(problemErrors(List(Problem(message)), s.opType, errorType)))
 
   /**
-   * Runs a query or mutation under a `GraphQL Operation Execution` span. The root span gets the
-   * full document on an internal error, a raise, or a run of `slowQueryAfter` or longer.
+   * Runs a query or mutation under a `GraphQL Operation Execution` span. Internal errors,
+   * raised exceptions and slow runs also put the full document on the root span.
+   *
+   * @param opType
+   *   type of the operation
+   * @param slowQueryAfter
+   *   runs this long or longer count as slow. With `None`, no run does.
+   * @param run
+   *   executes the operation
    */
   def execution(opType: GraphqlOperationTypeValue, slowQueryAfter: Option[FiniteDuration])(
       run: F[Result[Json]]
@@ -196,13 +226,14 @@ private[http4s] final class OperationTrace[F[_]] private (
     ).onError { case e => recordThrowable(e, opType.some) }
 
   /**
-   * Records the `results` of a subscription. Each result gets a `GraphQL Subscription Event`
-   * span with its errors and its own `response.error_count`. The span covers delivery
-   * downstream, but not the work Grackle did before the result arrived.
+   * Gives each result a `GraphQL Subscription Event` span, with its errors and error count. The
+   * span covers delivery downstream, not the Grackle work before the result. Errors that end
+   * the stream also fail the root span, but do not count twice.
    *
-   * Errors that end the stream also fail the root span. Raised exceptions go on it in full. A
-   * terminal `Failure` or `InternalError` result only sets its status and `error.type`, because
-   * its events and count stay on the event span and must not count twice.
+   * @param opType
+   *   type of the operation
+   * @param results
+   *   results of the subscription
    */
   def subscription(opType: GraphqlOperationTypeValue)(
       results: Stream[F, Result[Json]]
@@ -248,9 +279,8 @@ private[http4s] final class OperationTrace[F[_]] private (
     reject(description, errorType) >> span.setStatus(StatusCode.Error, description) >> end
 
   /**
-   * Ends the root span and records the request metrics. Only the first call has an effect. A
-   * subscription records `response.error_count` per event, so its end records one only for
-   * errors that ended the subscription.
+   * Ends the root span and records the request metrics. Only the first call has an effect.
+   * Subscriptions count errors per event, so `end` counts only errors on the root span.
    */
   def end: F[Unit] =
     state.getAndUpdate(_.copy(ended = true)).flatMap { s =>
@@ -273,8 +303,8 @@ private[http4s] final class OperationTrace[F[_]] private (
         .unlessA(s.ended)
     }
 
-  // Errors on the root span. The first error gives `error.type`. The count and the event cap are
-  // per request.
+  // Records errors on the root span. The first error sets `error.type`. The error count and the
+  // event cap are per request.
   private def recordOnRoot(e: Errors): F[Unit] =
     state.flatModify { s =>
       val errorType = s.errorType.getOrElse(e.errorType)
@@ -287,16 +317,14 @@ private[http4s] final class OperationTrace[F[_]] private (
       (next, recordOn(span, e, errorType, errorCount, s.events))
     }
 
-  // Sets status and `error.type` on the root span for an error recorded elsewhere. Does not
-  // change the error count.
+  // Fails the root span for errors recorded elsewhere, without counting them again.
   private def failRoot(errorType: String): F[Unit] =
     state.flatModify { s =>
       val t = s.errorType.getOrElse(errorType)
       (s.copy(errorType = t.some), markError(span, t))
     }
 
-  // Adds `graphql.error` events and the error summary. The conventions set the status to `Error`
-  // for a partial success too.
+  // Per the conventions, partial successes also set the status to `Error`.
   private def recordOn(
       target: Span[F],
       e: Errors,
@@ -319,8 +347,7 @@ private[http4s] final class OperationTrace[F[_]] private (
       problems.headOption.flatMap(errorCode).getOrElse(fallback)
     )
 
-  // One `graphql.error` event holds both the GraphQL error and the exception, not two events for
-  // one cause.
+  // One event for both the GraphQL error and the exception, because they have one cause.
   private def throwableErrors(
       err: Throwable,
       opType: Option[GraphqlOperationTypeValue]): Errors =
@@ -367,7 +394,7 @@ private[http4s] object OperationTrace {
 
   /**
    * @param opType
-   *   set once the document compiles. `request.active` counts the request from then on.
+   *   set once the operation type is known. `request.active` counts the request from then on.
    * @param errorType
    *   `error.type` of the first error on the root span
    * @param errorCount
@@ -375,7 +402,7 @@ private[http4s] object OperationTrace {
    * @param events
    *   number of `graphql.error` events on the root span
    * @param streaming
-   *   true once a subscription stream started, so each event records its own error count
+   *   true once a subscription stream starts. Its events then record their own error counts.
    * @param ended
    *   true once `end` ran
    */
@@ -394,9 +421,22 @@ private[http4s] object OperationTrace {
   final case class Errors(events: List[Attributes], count: Long, errorType: String)
 
   /**
-   * Starts the root span. `clientOperationId` also goes on each subscription event span.
-   * `parse` runs at most once, and only on a failure path. `kind` is `Server` if no server span
-   * of the transport encloses the root span, as over a web socket.
+   * Starts the root span.
+   *
+   * @param metrics
+   *   request metric instruments
+   * @param ctx
+   *   context of the request
+   * @param document
+   *   GraphQL document, as sent
+   * @param operationName
+   *   operation to run, as sent
+   * @param clientOperationId
+   *   operation id from a WebSocket client, also set on subscription event spans
+   * @param parse
+   *   parses `document`. Runs at most once, and only on failure paths.
+   * @param kind
+   *   `Server` if no server span of the transport encloses the root span, as over a WebSocket
    */
   def start[F[_]](
       metrics: GraphQLMetrics[F],
@@ -407,10 +447,9 @@ private[http4s] object OperationTrace {
       parse: String => Option[Ast.Document],
       kind: SpanKind
   )(implicit F: Temporal[F], T: Tracer[F]): F[OperationTrace[F]] = {
-    // Only span attributes use the hash. `addAttributes` does not evaluate its argument for a
-    // no-op tracer, so the hash is lazy
+    // Lazy, because only spans use the hash, and no-op tracers never evaluate it.
     val hash = Eval.later(hashAttribute(document))
-    // The conventions omit an empty operation name. Compilation still gets the name as sent.
+    // The conventions omit empty operation names. Compilation still gets the name as sent.
     val name = GraphqlOperationName.maybe(operationName.filter(_.nonEmpty))
     def root = List(
       ProcessingType(ProcessingTypeValue.Request),
@@ -440,9 +479,8 @@ private[http4s] object OperationTrace {
   }
 
   /**
-   * The type of the operation that a compile of `document` selects, by the rules of Grackle:
-   * the operation called `operationName`, else the only operation. None if no operation is
-   * selected.
+   * Type of the operation that Grackle selects from `document`: the one named `operationName`,
+   * else the only one. `None` if neither applies.
    */
   def operationTypeOf(
       document: Ast.Document,
@@ -472,7 +510,8 @@ private[http4s] object OperationTrace {
   }
 
   /**
-   * The `error.type` of an exception: the code of its first GraphQL error, else its class.
+   * `error.type` of an exception. For GraphQL errors, the code of the first one. Else the
+   * exception class.
    */
   private def throwableErrorType(err: Throwable): String =
     err match {
@@ -481,8 +520,8 @@ private[http4s] object OperationTrace {
     }
 
   /**
-   * Like the otel4s default, but a cancelled span only gets `graphql.routes.canceled`. A client
-   * `complete` or a closed connection cancels an operation on purpose, which is not an error.
+   * Like the otel4s default, but cancellation only sets `graphql.routes.canceled`. Clients
+   * cancel operations on purpose, so it is not an error.
    */
   val CanceledIsNotError: SpanFinalizer.Strategy = {
     case ExitCase.Errored(e) =>
@@ -502,19 +541,19 @@ private[http4s] object OperationTrace {
   val SubscriptionEventSpanName = "GraphQL Subscription Event"
   val ErrorEventName = "graphql.error"
 
-  // The conventions cap error events per span, by default at 10.
+  // Default cap of the conventions on error events per span.
   val MaxErrorEvents = 10
 
-  // The `error.type` when an error has no `code` in its extensions.
+  // `error.type` for errors without a `code` extension.
   val ParseFailed = "GRAPHQL_PARSE_FAILED"
   val ValidationFailed = "GRAPHQL_VALIDATION_FAILED"
   val ExecutionFailed = "GRAPHQL_EXECUTION_FAILED"
   val OperationNotSupported = "GRAPHQL_OPERATION_NOT_SUPPORTED"
-  // Duplicate web-socket operation id. The connection closes with 4409.
+  // Duplicate WebSocket operation id, which closes the connection with 4409.
   val OperationIdInUse = "GRAPHQL_OPERATION_ID_IN_USE"
 
   /**
-   * Values of `graphql.processing.type` recorded by this library.
+   * Values of `graphql.processing.type` that this library records.
    */
   sealed trait ProcessingTypeValue {
     def value: String
@@ -529,8 +568,7 @@ private[http4s] object OperationTrace {
     }
   }
 
-  // otel4s 1.2.0 has no keys for the `graphql.*` attributes of semantic-conventions#3515. The key
-  // types follow the conventions.
+  // Keys of semantic-conventions#3515 that otel4s 1.2.0 does not have.
   val ProcessingType: AttributeKey[String] = AttributeKey("graphql.processing.type")
   val DocumentHash: AttributeKey[String] = AttributeKey("graphql.document.hash")
   val DocumentLocations: AttributeKey[AnyValue] = AttributeKey("graphql.document.locations")
@@ -541,12 +579,12 @@ private[http4s] object OperationTrace {
   val SubscriptionId: AttributeKey[String] = AttributeKey("graphql.subscription.id")
 
   /**
-   * Set on a span that ended because its operation was cancelled.
+   * Set on spans of cancelled operations.
    */
   val Canceled: AttributeKey[Boolean] = AttributeKey("graphql.routes.canceled")
 
   /**
-   * Id the client gave the operation
+   * Operation id from the client.
    */
   val OperationIdKey: AttributeKey[String] = AttributeKey("connection.fromclient.id")
 
@@ -591,13 +629,13 @@ private[http4s] object OperationTrace {
     DocumentHash(documentHash(document))
 
   /**
-   * The `code` in the error extensions, if any.
+   * `code` in the error extensions, if any.
    */
   def errorCode(p: Problem): Option[String] =
     p.extensions.flatMap(_("code")).flatMap(_.asString)
 
   /**
-   * Error locations as Grackle encodes them: a JSON array of `{"line": l, "column": c}`.
+   * Error locations in the Grackle encoding: array of `{"line": l, "column": c}`.
    */
   def locationsJson(p: Problem): Option[Json] =
     p.asJson.hcursor.downField("locations").focus

@@ -22,9 +22,8 @@ import grackle.{Mapping, Problem, Schema, TypeRef}
 import grackle.QueryCompiler.{Elab, SelectElaborator}
 
 /**
- * Read-only mapping for schema introspection. Routes uses it for anonymous clients under
- * `IntrospectionOnly` policy. Grackle answers introspection queries itself, so the type
- * mappings are empty on purpose.
+ * Introspection only, for anonymous clients under the `IntrospectionOnly` policy. Type mappings
+ * are empty on purpose, because Grackle answers introspection queries itself.
  */
 private[http4s] object IntrospectionMapping {
 

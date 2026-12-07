@@ -24,7 +24,7 @@ import org.http4s.*
 import org.http4s.headers.{`Accept-Query`, `Content-Type`, Allow}
 import org.typelevel.ci.*
 
-// A QUERY request has the same body as a POST request, but it is safe, so it must not run a mutation.
+// QUERY has the same body as POST, but is safe, so it must not run mutations.
 class QueryMethodSuite extends BaseSuite {
 
   private val mapping = new GetMutationMapping
@@ -34,15 +34,14 @@ class QueryMethodSuite extends BaseSuite {
 
   private val Vary = ci"Vary"
 
-  // The media types of the `Accept-Query` header of a response.
+  // `Accept-Query` media types of a response.
   private def acceptQuery(headers: Headers): Option[NonEmptyList[MediaType]] =
     headers.get[`Accept-Query`].map(_.values)
 
   private val jsonOnly: Option[NonEmptyList[MediaType]] =
     NonEmptyList.one(MediaType.application.json).some
 
-  // Send a QUERY request with the given body. An absent `Content-Type` value removes the
-  // header, so the request goes out without one.
+  // Sends a QUERY request. An absent `Content-Type` value sends no header.
   private def queryRequest(
       body: String,
       contentType: Option[String] = "application/json".some): IO[(Status, Headers, Json)] =
@@ -63,8 +62,7 @@ class QueryMethodSuite extends BaseSuite {
     }
   }
 
-  // A cache can store the response to a QUERY request, and the response depends on the
-  // `Accept` header of the request.
+  // Caches can store QUERY responses, which vary on `Accept`.
   test("QUERY varies by Accept") {
     queryRequest("""{"query":"query { ping }"}""").map {
       case (_, headers, _) =>
@@ -81,7 +79,7 @@ class QueryMethodSuite extends BaseSuite {
 
   // --- mutations ------------------------------------------------------------------
 
-  // The pull request requires status 422 for a mutation on a QUERY request, not status 405.
+  // Mutations on QUERY give status 422, not 405.
   test("QUERY a mutation returns 422 with an errors body, and does not execute it") {
     val before = mapping.counter.get()
     queryRequest(s"""{"query":"$mutationDoc"}""").map {
@@ -99,10 +97,9 @@ class QueryMethodSuite extends BaseSuite {
     }
   }
 
-  // --- the Content-Type header ----------------------------------------------------
+  // --- Content-Type header --------------------------------------------------------
 
-  // RFC 10008 requires a failure when the `Content-Type` header is absent. The `Accept-Query`
-  // header tells the client which media type to use.
+  // RFC 10008 requires a failure without `Content-Type`. `Accept-Query` names the type to use.
   test("QUERY without a Content-Type header returns 415 with an Accept-Query header") {
     queryRequest("""{"query":"query { ping }"}""", none).map {
       case (status, headers, body) =>
@@ -122,7 +119,7 @@ class QueryMethodSuite extends BaseSuite {
 
   // --- discovery ------------------------------------------------------------------
 
-  // RFC 10008 uses OPTIONS and the `Allow` header for the discovery of QUERY support.
+  // RFC 10008 discovers QUERY support through OPTIONS and `Allow`.
   test(
     "OPTIONS returns 204 with no body, lists QUERY in the Allow header and sends an Accept-Query header") {
     rawResponse(uri => Request[IO](Method.OPTIONS, uri)).map {

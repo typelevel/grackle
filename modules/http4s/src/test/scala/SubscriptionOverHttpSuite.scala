@@ -29,9 +29,8 @@ class SubscriptionOverHttpSuite extends BaseSuite {
 
   private val query = "subscription { ticks }"
 
-  // Assert that the response is 422 Unprocessable Content with a well-formed GraphQL JSON body
-  // whose first error message names subscriptions as the problem. The 5-second timeout turns a
-  // regression (server blocks forever collecting the stream) into a fast failure.
+  // Asserts 422 with an error that names subscriptions. The timeout fails fast if the server
+  // blocks while it collects the stream.
   private def assert422SubscriptionError(response: IO[(Status, Headers, Json)]): IO[Unit] =
     response.timeout(5.seconds).map {
       case (status, headers, body) =>

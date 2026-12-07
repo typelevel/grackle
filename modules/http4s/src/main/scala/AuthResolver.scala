@@ -20,9 +20,8 @@ import cats.syntax.all.*
 import org.typelevel.log4cats.Logger
 
 /**
- * Turns the result of authentication into the service and the context that run the operation.
- * The HTTP routes and the web socket share one instance, so the introspection service is built
- * once.
+ * Maps an authentication result to the service and context of an operation. HTTP and WebSocket
+ * routes share one instance, to build the introspection service only once.
  */
 private[http4s] class AuthResolver[F[_]: Temporal: Logger](
     service: GraphQLService[F],
@@ -37,12 +36,13 @@ private[http4s] class AuthResolver[F[_]: Temporal: Logger](
     service.withMapping(IntrospectionMapping[F](service.mapping.schema))
 
   /**
-   * Default message for a refusal that carries no message of its own.
+   * Message for refusals without their own message.
    */
   private val AccessDenied = "Access denied."
 
   /**
-   * Gives the service and context in a `Right`, or the refusal message in a `Left`.
+   * @return
+   *   `Right` with service and context, or `Left` with the refusal message.
    */
   def resolve(
       credentials: Credentials[F]): F[Either[String, (GraphQLService[F], RequestContext)]] =
@@ -69,7 +69,7 @@ private[http4s] class AuthResolver[F[_]: Temporal: Logger](
           message.asLeft
       }
 
-  // Logs the source and the reason, never the credentials. The reason is truncated.
+  // Never logs credentials. Truncates the reason.
   private def logDenial(source: String, message: String): F[Unit] = {
     val max = 256
     val reason = if (message.length > max) message.take(max) + "..." else message

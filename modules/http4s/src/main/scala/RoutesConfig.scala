@@ -20,49 +20,50 @@ import scala.concurrent.duration.*
 import grackle.QueryCompiler.IntrospectionLevel
 
 /**
- * What the routes do with a client that sends no credentials.
+ * Handling of clients without credentials.
  */
 sealed trait AnonymousPolicy
 
 object AnonymousPolicy {
 
   /**
-   * The client can read the schema and nothing else. This is the default.
+   * Client can only read the schema. Default.
    */
   case object IntrospectionOnly extends AnonymousPolicy
 
   /**
-   * The client gets the full service with an empty context.
+   * Client gets the full service with an empty context.
    */
   case object Allow extends AnonymousPolicy
 
   /**
-   * The client gets status 403, or close code 4403.
+   * Client gets status 403, or close code 4403.
    */
   case object Deny extends AnonymousPolicy
 }
 
 /**
- * The paths, policies and limits of one set of routes. By default, the GraphQL endpoint, the
- * web socket endpoint and GraphiQL use `graphql`.
+ * Paths, policies and limits of the routes. By default, all endpoints are at `graphql`.
  *
  * @param graphQLPath
- *   the path of the GraphQL endpoint
+ *   path of the GraphQL endpoint
  * @param wsPath
- *   the path of the web socket endpoint. With `None`, it is `graphQLPath`.
- * @param graphiqlPath
- *   the path of GraphiQL. With `None`, it is `graphQLPath`.
+ *   path of the WebSocket endpoint. With `None`, it is `graphQLPath`.
+ * @param graphiQLPath
+ *   path of GraphiQL. With `None`, it is `graphQLPath`.
  * @param keepAlive
- *   interval between `ping` frames on web sockets
+ *   interval between WebSocket `ping` frames
+ * @param anonymous
+ *   handling of clients without credentials
  * @param introspection
- *   which introspection queries the service allows: `Full`, `TypenameOnly` or `Disabled`
+ *   allowed introspection queries: `Full`, `TypenameOnly` or `Disabled`
  * @param slowQueryAfter
- *   queries that take this long or longer get their full document in the trace
+ *   queries this slow or slower get their full document in the trace. `None` disables this.
  */
 final case class RoutesConfig(
     graphQLPath: String = "graphql",
     wsPath: Option[String] = None,
-    graphiqlPath: Option[String] = None,
+    graphiQLPath: Option[String] = None,
     keepAlive: FiniteDuration = RoutesConfig.DefaultKeepAlive,
     anonymous: AnonymousPolicy = AnonymousPolicy.IntrospectionOnly,
     introspection: IntrospectionLevel = IntrospectionLevel.Full,
@@ -72,17 +73,17 @@ final case class RoutesConfig(
 object RoutesConfig {
 
   /**
-   * The default for `keepAlive`: 12 seconds.
+   * Default `keepAlive`: 12 seconds.
    */
   val DefaultKeepAlive: FiniteDuration = 12.seconds
 
   /**
-   * The default for `slowQueryAfter`: two seconds.
+   * Default `slowQueryAfter`: 2 seconds.
    */
   val DefaultSlowQueryAfter: FiniteDuration = 2.seconds
 
   /**
-   * The GraphQL endpoint, the web socket endpoint and GraphiQL, all at `graphql`.
+   * All endpoints at `graphql`.
    */
   val Default: RoutesConfig = RoutesConfig()
 }

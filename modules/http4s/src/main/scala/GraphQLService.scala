@@ -32,9 +32,8 @@ import grackle.QueryCompiler.IntrospectionLevel
 import grackle.ValidationFailure.Severity
 
 /**
- * Runs GraphQL operations against `mapping` under otel4s spans, and records otel4s metrics.
- * Both follow the GraphQL semantic conventions of semantic-conventions#3515, see
- * `OperationTrace`.
+ * Runs GraphQL operations with otel4s spans and metrics, per the GraphQL semantic conventions
+ * (semantic-conventions#3515). See `OperationTrace`.
  */
 private[http4s] final class GraphQLService[F[_]: Tracer](
     val mapping: Mapping[F],
@@ -54,7 +53,7 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
     mapping.schema.mutationType.exists(_ =:= op.rootTpe)
 
   /**
-   * The `graphql.operation.type` of an operation.
+   * `graphql.operation.type` of an operation.
    */
   def operationType(op: Operation): GraphqlOperationTypeValue =
     if (isSubscription(op)) GraphqlOperationTypeValue.Subscription
@@ -85,8 +84,8 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
     mapping.graphQLParser.parseText(document).toOption
 
   /**
-   * The `error.type` of a compile failure: the `code` of the first error, else a parse or
-   * validation failure. Evaluates `documentParses` only in the else case.
+   * `error.type` of a compile failure: `code` of the first error, else parse or validation
+   * failure. Evaluates `documentParses` only without a `code`.
    */
   private def compileErrorType(documentParses: Eval[Boolean], problems: List[Problem]): String =
     problems
@@ -96,9 +95,18 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
       else OperationTrace.ParseFailed)
 
   /**
-   * Starts the root span of a request. The caller must call `OperationTrace.end`.
-   * `clientOperationId` is the id from a web-socket client. Over HTTP, the root span is
-   * `Internal`, because the span of the HTTP server is the server span.
+   * Starts the root span of a request. Callers must call `OperationTrace.end`.
+   *
+   * @param ctx
+   *   context of the request
+   * @param document
+   *   GraphQL document, as sent
+   * @param operationName
+   *   operation to run, as sent
+   * @param clientOperationId
+   *   operation id from a WebSocket client
+   * @param kind
+   *   `Internal` over HTTP, because the span of the HTTP server is the server span
    */
   def startRequest(
       ctx: RequestContext,
@@ -117,7 +125,7 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
       kind)
 
   /**
-   * Runs `use` in a new request, and ends the request after `use`.
+   * Runs `use` in a new request, then ends the request.
    */
   def request[A](
       ctx: RequestContext,
@@ -127,9 +135,15 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
     F.bracket(startRequest(ctx, document, operationName))(use)(_.end)
 
   /**
-   * Compiles the document of `trace` under a `GraphQL Document Validation` span.
-   * `trace.ctx.env` reaches every elaborator, and `level` gates introspection. Grackle parses,
-   * validates and coerces variables in one step, so one span covers all three.
+   * Compiles under a `GraphQL Document Validation` span. Grackle parses, validates and coerces
+   * variables in one step, so one span covers all three.
+   *
+   * @param trace
+   *   request to compile. Its `ctx.env` reaches all elaborators.
+   * @param vars
+   *   variable values
+   * @param level
+   *   allowed introspection
    */
   def parse(
       trace: OperationTrace[F],
@@ -153,9 +167,8 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
     trace.subscription(operationType(op))(runInterpreter(trace.ctx, op))
 
   /**
-   * Results of an operation over a web socket. A query or mutation gives one element. The
-   * stream does not end the trace. The caller must, also on cancellation before the stream
-   * starts.
+   * Results of a WebSocket operation. Queries and mutations give one. Does not end the trace:
+   * the caller must, also on cancellation before the stream starts.
    */
   def events(
       trace: OperationTrace[F],
@@ -182,14 +195,19 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
 private[http4s] object GraphQLService {
 
   /**
-   * The full document of an operation that ended in an internal error, or of a query that ran
-   * for `RoutesConfig.slowQueryAfter` or longer, capped at 64K characters.
+   * Full document of an operation with an internal error, or of a slow query (see
+   * `RoutesConfig.slowQueryAfter`). Capped at 64K characters.
    */
   val FullDocumentKey: AttributeKey[String] = AttributeKey("graphql.document.full")
 
   /**
-   * Builds a service and validates its mapping. It raises `ValidationException` in F when the
-   * mapping has a failure of `severity` or greater. Metric instruments come from `Meter[F]`.
+   * Builds a service and validates its mapping. Raises `ValidationException` in `F` on failure.
+   * Metric instruments come from `Meter[F]`.
+   *
+   * @param mapping
+   *   mapping to serve
+   * @param severity
+   *   lowest failure severity that fails validation
    */
   def apply[F[_]: Tracer: Meter](
       mapping: Mapping[F],
@@ -200,8 +218,8 @@ private[http4s] object GraphQLService {
       unvalidated(mapping)
 
   /**
-   * Builds a service and does not validate its mapping. Use it when the caller already
-   * validated the mapping on its own terms. Metric instruments come from `Meter[F]`.
+   * Builds a service without validation, for mappings that you validate yourself. Metric
+   * instruments come from `Meter[F]`.
    */
   def unvalidated[F[_]: Temporal: Tracer: Meter](mapping: Mapping[F]): F[GraphQLService[F]] =
     GraphQLMetrics[F].map(new GraphQLService[F](mapping, _))

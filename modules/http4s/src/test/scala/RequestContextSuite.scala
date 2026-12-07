@@ -30,8 +30,8 @@ import grackle.QueryCompiler.{Elab, SelectElaborator}
 import grackle.circe.CirceMapping
 import grackle.syntax.*
 
-// A mapping that answers with the user of the request context. The elaborator reads the env that
-// `Routes` passes to `compile`, and the subscription reads the env of the root cursor.
+// Answers with the user of the request context. The elaborator reads the `compile` env, and
+// the subscription reads the root cursor env.
 object ContextMapping extends CirceMapping[IO] {
   val schema = schema"""
     type Query { whoAmI: String! }
@@ -57,8 +57,8 @@ object ContextMapping extends CirceMapping[IO] {
   )
   override val selectElaborator = SelectElaborator {
     case (QueryType | SubscriptionType, "whoAmI", Nil) =>
-      // Proves that the env of `compile` reaches elaboration: the value moves from the root env
-      // into the local env of the field, where the cursor reads it.
+      // Proves that the `compile` env reaches elaboration, which moves the value to the
+      // field env.
       Elab.env[String]("user").flatMap {
         case Some(u) => Elab.env("user" -> u)
         case None => Elab.failure("No user in the context.")

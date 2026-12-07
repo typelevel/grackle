@@ -26,8 +26,8 @@ import org.typelevel.ci.CIString
 
 import grackle.Env
 
-// Reads an API key from the `X-Api-Key` header, or from the `apiKey` property of
-// `connection_init`. The `Authorization` header is not used.
+// Reads an API key from `X-Api-Key`, or from `apiKey` of `connection_init`. Does not use
+// `Authorization`.
 class CustomAuthenticatorSuite extends BaseSuite {
 
   val graphQLService: GraphQLService[IO] = TestService(TestMapping)

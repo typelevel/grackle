@@ -20,8 +20,7 @@ import cats.syntax.all.*
 import org.http4s.headers.Authorization
 
 /**
- * Turns the credentials of a client into an `Auth` result. One instance serves the whole
- * server.
+ * Authenticates client credentials. One instance serves the whole server.
  */
 trait Authenticator[F[_]] {
 
@@ -34,14 +33,14 @@ object Authenticator {
     f(_)
 
   /**
-   * Authenticates all clients with empty context.
+   * Authenticates all clients with an empty context.
    */
   def open[F[_]: Applicative]: Authenticator[F] =
     apply(_ => (Auth.Authenticated(RequestContext.empty): Auth).pure[F])
 
   /**
-   * Gives `f` the parsed `Authorization` value of the credentials. A value that does not parse
-   * gives `Auth.Denied`, and `f` does not run.
+   * Passes the parsed `Authorization` value to `f`. If the value does not parse, gives
+   * `Auth.Denied` and does not run `f`.
    */
   def authorization[F[_]: Applicative](f: Option[Authorization] => F[Auth]): Authenticator[F] =
     apply { credentials =>

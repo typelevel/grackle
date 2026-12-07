@@ -31,62 +31,59 @@ import grackle.{Operation, Problem}
 import grackle.Result.*
 
 /**
- * A web-socket connection that receives messages from a client and processes them.
+ * WebSocket connection that processes client messages.
  */
 private[http4s] sealed trait Connection[F[_]] {
 
   /**
-   * Accept a message from the client and process it, possibly changing state and sending
-   * messages in return.
+   * Processes a client message. Can change state and send replies.
+   *
    * @param m
-   *   client provided message
+   *   message from the client
    */
   def receive(m: FromClient): F[Unit]
 
   /**
-   * Close the connection, never to be heard from again.
+   * Closes the connection.
    */
   def close: F[Unit]
 
   /**
-   * Close the connection with a protocol error, never to be heard from again. The client
-   * receives the code and the reason of the error in the close frame.
+   * Closes the connection with a protocol error. The close frame sends it to the client.
    */
-  def closeWith(reason: GraphQLWSError): F[Unit]
+  def closeWith(reason: GraphQLWsError): F[Unit]
 
 }
 
 private[http4s] object Connection {
 
   /**
-   * Connection is a state machine that (typically) transitions from states `PendingInit` to
-   * `Initializing` to `Connected` to `Closed` as it receives messages from the client.
+   * State machine of a connection. Normal path: `PendingInit`, `Initializing`, `Connected`,
+   * `Closed`.
    */
   private sealed trait ConnectionState[F[_]] {
 
     /**
-     * A transition that keeps this state and runs `action`. The action cannot close the
-     * connection.
+     * Keeps this state and runs `action`, which cannot close the connection.
      */
     def staying(action: F[Unit])(implicit F: Functor[F]): Transition[F] =
-      (this, action.as(none[GraphQLWSError]))
+      (this, action.as(none[GraphQLWsError]))
   }
 
   private object ConnectionState {
 
     /**
-     * Initial state. It waits for the `connection_init` message, which can carry credentials.
+     * Initial state. Waits for `connection_init`, which can carry credentials.
      */
     final case class PendingInit[F[_]]() extends ConnectionState[F]
 
     /**
-     * The `connection_init` message arrived and the service lookup for its credentials is in
-     * flight.
+     * `connection_init` arrived, and the service lookup for its credentials is in progress.
      */
     final case class Initializing[F[_]]() extends ConnectionState[F]
 
     /**
-     * Post-initialization state. It lasts until the client or the server closes the connection.
+     * Initialized. Lasts until either side closes the connection.
      */
     final case class Connected[F[_]](
         service: GraphQLService[F],
@@ -95,101 +92,95 @@ private[http4s] object Connection {
     ) extends ConnectionState[F]
 
     /**
-     * Final state. The connection put its last reply on the queue, so it ignores every event
-     * that follows. A client can have messages in flight when the server closes the connection.
+     * Final state. Ignores all events, because the client can still have messages in flight.
      */
     final case class Closed[F[_]]() extends ConnectionState[F]
   }
 
   /**
-   * An event that drives the state machine.
+   * Input of the state machine.
    */
   private sealed trait Event[F[_]]
 
   private object Event {
 
     /**
-     * A `connection_init` message from a client. The protocol allows only one per connection.
+     * `connection_init` message. The protocol allows one per connection.
      */
     final case class InitRequested[F[_]](connectionProps: Option[JsonObject]) extends Event[F]
 
     /**
-     * The service lookup finished and the service authorized the client. `connected` is the
-     * state that the connection moves to.
+     * Authorization succeeded. `connected` is the next state.
      */
     final case class Initialized[F[_]](connected: ConnectionState.Connected[F]) extends Event[F]
 
     /**
-     * A `subscribe` message. It starts a GraphQL operation with a client-provided id.
+     * `subscribe` message: starts an operation with a client-given id.
      */
     final case class Start[F[_]](id: String, request: GraphQLRequest) extends Event[F]
 
     /**
-     * A `complete` message. It stops the operation of a client-provided id.
+     * `complete` message: stops the operation with this id.
      */
     final case class Stop[F[_]](id: String) extends Event[F]
 
     /**
-     * Closes the connection and signals that nothing more goes on the reply queue.
+     * Closes the connection. Nothing more goes on the reply queue.
      */
-    final case class Close[F[_]](reason: Option[GraphQLWSError]) extends Event[F]
+    final case class Close[F[_]](reason: Option[GraphQLWsError]) extends Event[F]
 
     /**
-     * The wait time for `connection_init` expired. It only matters in `PendingInit`.
+     * Wait time for `connection_init` expired. Only matters in `PendingInit`.
      */
     final case class InitTimedOut[F[_]]() extends Event[F]
   }
 
   /**
-   * The result of one event: the next state, and the action that the transition runs. The
-   * action returns the error that must close the connection, if any.
+   * Next state, and the action to run. The action returns the error that must close the
+   * connection, if any.
    */
-  private type Transition[F[_]] = (ConnectionState[F], F[Option[GraphQLWSError]])
+  private type Transition[F[_]] = (ConnectionState[F], F[Option[GraphQLWsError]])
 
   /**
-   * A transition to the final state. It runs `cleanup`, then puts the last reply on the queue.
-   * The last reply ends the reply stream, which closes the socket.
+   * Transition to `Closed`: runs `cleanup`, then sends the last reply, which closes the socket.
    */
   private def closing[F[_]: Applicative](send: Reply => F[Unit], cleanup: F[Unit])(
-      reason: Option[GraphQLWSError]
+      reason: Option[GraphQLWsError]
   ): Transition[F] =
     (
       ConnectionState.Closed(),
       (cleanup *> send(reason.fold[Reply](Reply.End)(Reply.CloseWith(_))))
-        .as(none[GraphQLWSError])
+        .as(none[GraphQLWsError])
     )
 
-  /**
-   * Handles an event of the `PendingInit` state.
-   */
   private def handlePendingInit[F[_]](
       send: Reply => F[Unit],
-      authorize: Option[JsonObject] => F[Option[GraphQLWSError]],
+      authorize: Option[JsonObject] => F[Option[GraphQLWsError]],
       event: Event[F]
   )(implicit F: Monad[F]): Transition[F] = {
 
-    def close(reason: Option[GraphQLWSError]): Transition[F] =
+    def close(reason: Option[GraphQLWsError]): Transition[F] =
       closing(send, F.unit)(reason)
 
     event match {
 
-      // `>>` defers the lookup, because `flatModifyFull` can recompute this transition and the
-      // lookup re-enters the state machine.
+      // `>>` defers the lookup: `flatModifyFull` can recompute this transition, and the lookup
+      // re-enters the state machine.
       case Event.InitRequested(connectionProps) =>
         (ConnectionState.Initializing(), F.unit >> authorize(connectionProps))
 
-      // The lookup runs in `Initializing`, so no lookup can have finished yet.
+      // No lookup has started yet, so this cannot happen. Close to be safe.
       case Event.Initialized(_) =>
-        close(GraphQLWSError.TooManyInitializationRequests.some)
+        close(GraphQLWsError.TooManyInitializationRequests.some)
 
       case Event.Start(id, _) =>
-        close(GraphQLWSError.Unauthorized(s"start($id)").some)
+        close(GraphQLWsError.Unauthorized(s"start($id)").some)
 
       case Event.Stop(id) =>
-        close(GraphQLWSError.Unauthorized(s"stop($id)").some)
+        close(GraphQLWsError.Unauthorized(s"stop($id)").some)
 
       case Event.InitTimedOut() =>
-        close(GraphQLWSError.InitializationTimeout.some)
+        close(GraphQLWsError.InitializationTimeout.some)
 
       case Event.Close(reason) =>
         close(reason)
@@ -198,7 +189,7 @@ private[http4s] object Connection {
   }
 
   /**
-   * Handles an event of the `Initializing` state.
+   * Transitions from `Initializing`.
    */
   private def handleInitializing[F[_]](
       send: Reply => F[Unit],
@@ -206,23 +197,23 @@ private[http4s] object Connection {
       event: Event[F]
   )(implicit F: Applicative[F]): Transition[F] = {
 
-    def close(reason: Option[GraphQLWSError]): Transition[F] =
+    def close(reason: Option[GraphQLWsError]): Transition[F] =
       closing(send, F.unit)(reason)
 
     event match {
 
       case Event.Initialized(connected) =>
-        (connected, send(Reply.Send(FromServer.ConnectionAck)).as(none[GraphQLWSError]))
+        (connected, send(Reply.Send(FromServer.ConnectionAck)).as(none[GraphQLWsError]))
 
-      // A second `connection_init`, sent while the first lookup is still in flight.
+      // Second `connection_init` during the first lookup.
       case Event.InitRequested(_) =>
-        close(GraphQLWSError.TooManyInitializationRequests.some)
+        close(GraphQLWsError.TooManyInitializationRequests.some)
 
       case Event.Start(id, _) =>
-        close(GraphQLWSError.Unauthorized(s"start($id)").some)
+        close(GraphQLWsError.Unauthorized(s"start($id)").some)
 
       case Event.Stop(id) =>
-        close(GraphQLWSError.Unauthorized(s"stop($id)").some)
+        close(GraphQLWsError.Unauthorized(s"stop($id)").some)
 
       case Event.InitTimedOut() =>
         state.staying(F.unit)
@@ -234,7 +225,7 @@ private[http4s] object Connection {
   }
 
   /**
-   * Handles an event of the `Connected` state.
+   * Transitions from `Connected`.
    */
   private def handleConnected[F[_]: Tracer](
       send: Reply => F[Unit],
@@ -244,17 +235,16 @@ private[http4s] object Connection {
       event: Event[F]
   )(implicit F: MonadThrow[F]): Transition[F] = {
 
-    // A close stops every operation first. `flatModifyFull` can recompute this transition, so the
-    // cleanup effect is built only on the branches that use it.
-    def close(reason: Option[GraphQLWSError]): Transition[F] =
+    // Stops all operations first. A `def`, so that only branches that close build the cleanup,
+    // because `flatModifyFull` can recompute this transition.
+    def close(reason: Option[GraphQLWsError]): Transition[F] =
       closing(send, state.subscriptions.removeAll)(reason)
 
     event match {
 
-      // A second `connection_init`. A second `Initialized` cannot happen, because `Initializing`
-      // closes the connection before a second lookup starts.
+      // Second `connection_init`. A second `Initialized` cannot happen.
       case Event.InitRequested(_) | Event.Initialized(_) =>
-        close(GraphQLWSError.TooManyInitializationRequests.some)
+        close(GraphQLWsError.TooManyInitializationRequests.some)
 
       case Event.Start(id, request) =>
         (state, startOperation(send, config, state, id, request))
@@ -272,7 +262,7 @@ private[http4s] object Connection {
   }
 
   /**
-   * Handles an event of the `Closed` state. Every such event is ignored.
+   * Transitions from `Closed`. Ignores all events.
    */
   private def handleClosed[F[_]: Logger](
       state: ConnectionState.Closed[F],
@@ -290,20 +280,18 @@ private[http4s] object Connection {
       case Event.Stop(id) => ignore(s"complete($id)")
       case Event.InitTimedOut() => ignore("connection_init timeout")
 
-      // A double close is normal, because the client and the server can both close it. It is silent.
+      // Silent, because double closes are normal: both sides can close.
       case Event.Close(_) => state.staying(F.unit)
 
     }
   }
 
   /**
-   * Starts a GraphQL operation of the `Connected` state. Every operation runs as an event
-   * stream in the subscription map, so a slow operation does not block the receive loop and a
-   * client `complete` message can cancel it.
+   * Starts an operation. All operations run as streams in the subscription map, so that they do
+   * not block the receive loop, and `complete` can cancel them.
    *
    * @return
-   *   the error that must close the connection, if any. The protocol reserves close code 4409
-   *   for an id that is already active.
+   *   error that must close the connection, if any: 4409 for an id already in use
    */
   private def startOperation[F[_]](
       send: Reply => F[Unit],
@@ -311,9 +299,8 @@ private[http4s] object Connection {
       state: ConnectionState.Connected[F],
       id: String,
       request: GraphQLRequest
-  )(implicit F: MonadThrow[F], T: Tracer[F]): F[Option[GraphQLWSError]] =
-    // `flatModifyFull` computes the transition inside the compare-and-set loop of the `Ref`. The
-    // GraphQL compile is expensive, so `>>` keeps it out of a loop that can retry.
+  )(implicit F: MonadThrow[F], T: Tracer[F]): F[Option[GraphQLWsError]] =
+    // `>>` keeps the expensive compile out of the `flatModifyFull` retry loop.
     F.unit >> {
       val service = state.service
       val document = request.query
@@ -321,25 +308,25 @@ private[http4s] object Connection {
       val ctx = state.context
 
       // The root span ends with the operation, so it covers a whole subscription.
-      def add(trace: OperationTrace[F], op: Operation): F[Option[GraphQLWSError]] =
+      def add(trace: OperationTrace[F], op: Operation): F[Option[GraphQLWsError]] =
         state
           .subscriptions
           .add(id, service.events(trace, op, config.slowQueryAfter), trace.end)
           .flatMap { added =>
-            if (added) none[GraphQLWSError].pure[F]
+            if (added) none[GraphQLWsError].pure[F]
             else
               trace
                 .endWithError(
                   OperationTrace.OperationIdInUse,
                   s"Operation id $id is already in use.")
-                .as(GraphQLWSError.SubscriberAlreadyExists(id).some)
+                .as(GraphQLWsError.SubscriberAlreadyExists(id).some)
           }
 
-      // A document that does not compile ends the operation with an `error` message.
+      // Compile failures end the operation with an `error` message.
       def fail(trace: OperationTrace[F], problems: NonEmptyChain[Problem]) =
-        (send(Reply.Send(FromServer.Error(id, problems))) >> trace.end).as(none[GraphQLWSError])
+        (send(Reply.Send(FromServer.Error(id, problems))) >> trace.end).as(none[GraphQLWsError])
 
-      def run(trace: OperationTrace[F]): F[Option[GraphQLWSError]] =
+      def run(trace: OperationTrace[F]): F[Option[GraphQLWsError]] =
         service
           .parse(trace, request.variables, config.introspection)
           .flatMap {
@@ -350,8 +337,8 @@ private[http4s] object Connection {
           }
           .onError { case _ => trace.end }
 
-      // No server span of the HTTP server encloses the operation, so the root span is the server span.
-      val action: F[Option[GraphQLWSError]] =
+      // No HTTP server span encloses this operation, so its root span is the server span.
+      val action: F[Option[GraphQLWsError]] =
         service.startRequest(ctx, document, name, id.some, SpanKind.Server).flatMap(run)
 
       // Re-parents server spans on the remote context in `extensions`, if any.
@@ -359,7 +346,7 @@ private[http4s] object Connection {
     }
 
   /**
-   * The wait time for `connection_init`. The protocol reserves close code 4408 for its expiry.
+   * Wait time for `connection_init`. Expiry closes the connection with code 4408.
    */
   val ConnectionInitWaitTimeout: FiniteDuration = 10.seconds
 
@@ -376,17 +363,15 @@ private[http4s] object Connection {
       supervisor: Supervisor[F]
   )(implicit F: Temporal[F], T: Tracer[F]): F[Connection[F]] = {
 
-    // The one way to send a reply to the client. It offers the reply to the queue and logs it.
+    // Only path for replies to the client.
     val reply: Reply => F[Unit] = m =>
       replyQueue.offer(m) *> debug"Reply ${m.describe} enqueued"
 
     Ref.of[F, ConnectionState[F]](ConnectionState.PendingInit()).flatMap { stateRef =>
       /*
-       * Applies an event to the state machine and runs the action of the transition. An action
-       * that returns an error closes the connection with that error. A close returns no error,
-       * so the recursion ends there. `flatModifyFull` makes the state change and the action one
-       * uncancelable step. `poll` unmasks the two actions that call out of this library and can
-       * block: the authorization lookup, and the cancellation of an operation.
+       * Applies an event and runs its action. Errors from the action close the connection.
+       * State change and action are one uncancelable step. `poll` unmasks the actions that can
+       * block: authorization, and cancellation of an operation.
        */
       def handle(event: Event[F]): F[Unit] =
         stateRef
@@ -403,40 +388,35 @@ private[http4s] object Connection {
           .flatMap(_.traverse_(err => handle(Event.Close(err.some))))
 
       /*
-       * Connection initialization upon receipt of a `connection_init` message. It runs as the
-       * action of the `PendingInit` transition, because a state transition cannot run its
-       * effects: the user lookup for the credentials, and the creation of the Subscriptions
-       * object. A successful lookup fires `Initialized`, which moves the machine to
-       * `Connected`.
+       * Authorizes `connection_init`. A separate action, because state transitions cannot run
+       * effects. Success fires `Initialized`.
        *
        * @param connectionProps
-       *   the payload of the `connection_init` message, which the authenticator reads
+       *   `connection_init` payload, which the authenticator reads
        * @return
-       *   the error that must close the connection, if any
+       *   error that must close the connection, if any
        */
-      def authorize(connectionProps: Option[JsonObject]): F[Option[GraphQLWSError]] =
+      def authorize(connectionProps: Option[JsonObject]): F[Option[GraphQLWsError]] =
         T.span("connection.init").surround {
           resolver.resolve(Credentials.WebSocket(connectionProps)).flatMap {
 
-            // The client can run operations. Move to `Connected`.
+            // Authorized: move to `Connected`.
             case Right((svc, ctx)) =>
               T.withCurrentSpanOrNoop {
                 _.addAttributes(ctx.attributes) >>
                   Subscriptions(supervisor, msg => reply(Reply.Send(msg)))
                     .flatMap(s =>
                       handle(Event.Initialized(ConnectionState.Connected(svc, ctx, s))))
-                    .as(none[GraphQLWSError])
+                    .as(none[GraphQLWsError])
               }
 
-            // The routes turn the client away. The protocol reserves 4403 for this.
+            // Refused. The protocol reserves 4403 for this.
             case Left(message) =>
-              (GraphQLWSError.Forbidden(message): GraphQLWSError).some.pure[F]
+              (GraphQLWsError.Forbidden(message): GraphQLWsError).some.pure[F]
           }
         }
 
-      /*
-       * If the wait time expires before `connection_init` arrives, the connection closes.
-       */
+      // Closes the connection if `connection_init` does not arrive in time.
       val initTimer: F[Unit] =
         F.sleep(ConnectionInitWaitTimeout) *> handle(Event.InitTimedOut())
 
@@ -458,7 +438,7 @@ private[http4s] object Connection {
           override def close: F[Unit] =
             handle(Event.Close(none))
 
-          override def closeWith(reason: GraphQLWSError): F[Unit] =
+          override def closeWith(reason: GraphQLWsError): F[Unit] =
             handle(Event.Close(reason.some))
         }
       }

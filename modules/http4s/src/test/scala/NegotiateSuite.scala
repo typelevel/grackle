@@ -21,7 +21,7 @@ import org.http4s.{Charset, Headers, Status}
 import org.http4s.MediaType.{`application/graphql-response+json`, application}
 import org.http4s.headers.Accept
 
-// Tests `ResponseMediaType.negotiate` and the media type of a response without an HTTP server.
+// `ResponseMediaType.negotiateOrError` and response media types, without a server.
 class NegotiateSuite extends FunSuite {
 
   private val GraphQLJson = `application/graphql-response+json`.show
@@ -35,7 +35,7 @@ class NegotiateSuite extends FunSuite {
       .swap
       .getOrElse(fail(s"Expected no acceptable media type for ${accept.toList}"))
 
-  // --- the server selects a media type ----------------------------------------
+  // --- selected media type ----------------------------------------------------
 
   test("an absent Accept header gives the legacy media type") {
     assertEquals(negotiate(), ResponseMediaType.LegacyJson.asRight)
@@ -78,7 +78,7 @@ class NegotiateSuite extends FunSuite {
     )
   }
 
-  // --- the media type of a response -------------------------------------------
+  // --- response media type ----------------------------------------------------
 
   test("the GraphQL media type applies to a 200 response") {
     assertEquals(ResponseMediaType.GraphQL.contentType(Status.Ok).mediaType.show, GraphQLJson)

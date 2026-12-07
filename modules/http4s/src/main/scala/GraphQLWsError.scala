@@ -16,36 +16,36 @@
 package grackle.http4s
 
 /**
- * The close codes of the GraphQL over WebSocket protocol.
+ * Close codes of the GraphQL over WebSocket protocol.
  */
-private[http4s] sealed trait GraphQLWSError {
+private[http4s] sealed trait GraphQLWsError {
   def code: Int
   def reason: String
 }
 
-private[http4s] object GraphQLWSError {
-  final case class InvalidMessage(message: String) extends GraphQLWSError {
+private[http4s] object GraphQLWsError {
+  final case class InvalidMessage(message: String) extends GraphQLWsError {
     def code: Int = 4400
     def reason: String = s"Invalid message received: $message"
   }
-  final case class Unauthorized(request: String) extends GraphQLWSError {
+  final case class Unauthorized(request: String) extends GraphQLWsError {
     def code: Int = 4401
     def reason: String =
       s"Unauthorized. Request '$request' received on un-initialized connection."
   }
-  final case class Forbidden(msg: String) extends GraphQLWSError {
+  final case class Forbidden(msg: String) extends GraphQLWsError {
     def code: Int = 4403
     def reason: String = s"Forbidden: $msg"
   }
-  case object InitializationTimeout extends GraphQLWSError {
+  case object InitializationTimeout extends GraphQLWsError {
     def code: Int = 4408
     def reason: String = "Connection initialization timeout"
   }
-  final case class SubscriberAlreadyExists(id: String) extends GraphQLWSError {
+  final case class SubscriberAlreadyExists(id: String) extends GraphQLWsError {
     def code: Int = 4409
     def reason: String = s"Subscriber with id '$id' already exists"
   }
-  case object TooManyInitializationRequests extends GraphQLWSError {
+  case object TooManyInitializationRequests extends GraphQLWsError {
     def code: Int = 4429
     def reason: String = "Too many initialization requests"
   }

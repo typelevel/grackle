@@ -46,7 +46,7 @@ class GraphQLRoutesSuite extends CatsEffectSuite {
   implicit val meter: Meter[IO] = Meter.noop[IO]
 
   private val routesConfig =
-    RoutesConfig(wsPath = Some("ws"), graphiqlPath = Some("graphiql.html"))
+    RoutesConfig(wsPath = Some("ws"), graphiQLPath = Some("graphiql.html"))
 
   private val openRoutes = GraphQLRoutes(TestMapping, Authenticator.open[IO], routesConfig)
 
@@ -91,7 +91,7 @@ class GraphQLRoutesSuite extends CatsEffectSuite {
     }
   }
 
-  test("httpRoutes has no web socket endpoint.") {
+  test("httpRoutes has no WebSocket endpoint.") {
     openRoutes.flatMap { graphQL =>
       get(graphQL.httpRoutes.orNotFound, "ws", upgrade*).map {
         case (status, _) =>
@@ -111,7 +111,7 @@ class GraphQLRoutesSuite extends CatsEffectSuite {
     }
   }
 
-  test("routes has the web socket endpoint, and its GraphiQL page has a subscription client.") {
+  test("routes has the WebSocket endpoint, and its GraphiQL page has a subscription client.") {
     (openRoutes, WebSocketBuilder2[IO]).flatMapN { (graphQL, wsb) =>
       val app = graphQL.routes(wsb).orNotFound
       for {

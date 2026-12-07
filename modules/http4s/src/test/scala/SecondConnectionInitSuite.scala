@@ -21,13 +21,12 @@ import cats.effect.IO
 import cats.syntax.all.*
 
 /**
- * The graphql-transport-ws protocol reserves close code 4429 for a second `connection_init`
- * message. The protocol has no re-authentication feature, so the second message is an error.
+ * Close code 4429: second `connection_init`. The protocol has no re-authentication.
  */
 final class SecondConnectionInitSuite extends ConnectionSuite {
 
   private val tooManyInits: Reply =
-    Reply.CloseWith(GraphQLWSError.TooManyInitializationRequests)
+    Reply.CloseWith(GraphQLWsError.TooManyInitializationRequests)
 
   private def replies(ms: FromClient*): IO[List[Reply]] =
     repliesAfter(1.second)(ms*)

@@ -28,30 +28,30 @@ import org.typelevel.log4cats.Logger
 import grackle.Result
 
 /**
- * The active GraphQL operations of a connection, in effect type F.
+ * Active operations of a connection.
  */
 private[http4s] trait Subscriptions[F[_]] {
 
   /**
-   * Adds a new operation receiving events from the provided `Stream`. A query or mutation is a
-   * one-element stream.
+   * Adds an operation and starts its stream. Queries and mutations are one-element streams.
+   *
    * @param id
-   *   client-provided id for the operation
+   *   client-given id of the operation
    * @param events
-   *   stream of Either errors or Json results that the operation produces
+   *   results of the operation
    * @param onEnd
-   *   runs when the operation ends: its stream ends, fails or is cancelled. Does not run if the
-   *   id is in use. Must be idempotent, because a cancellation can run it twice.
+   *   runs when the stream ends, fails or is cancelled, but not for a duplicate id. Must be
+   *   idempotent, because cancellation can run it twice.
    * @return
-   *   true if the event stream started, false if the id is already in use. The caller decides
-   *   what a duplicate id means for the connection.
+   *   false if the id is already in use. The caller decides what that means.
    */
   def add(id: String, events: Stream[F, Result[Json]], onEnd: F[Unit]): F[Boolean]
 
   /**
-   * Removes an operation so that it no longer provides events to the client.
+   * Cancels and removes an operation, without a reply to the client.
+   *
    * @param id
-   *   client-provided id
+   *   client-given id of the operation
    */
   def remove(id: String): F[Unit]
 
@@ -65,15 +65,15 @@ private[http4s] trait Subscriptions[F[_]] {
 private[http4s] object Subscriptions {
 
   /**
-   * Tracks a single client operation.
+   * One client operation.
+   *
    * @param fiber
-   *   Holds the fiber of the event stream once the map entry for the operation exists. The
-   *   event stream waits for it, so the stream cannot end before the entry that its finalizer
-   *   must clean up exists.
+   *   stream fiber, set once the map entry exists. The stream waits for it, so that it cannot
+   *   end before the entry that its finalizer removes.
    * @param errorSent
-   *   True once an `error` message went to the client for this id.
+   *   true once an `error` message was sent
    * @param onEnd
-   *   Runs when the operation ends. Must be idempotent, because it can run twice.
+   *   runs when the operation ends. Must be idempotent, because it can run twice.
    */
   private final class Subscription[F[_]: FlatMap](
       val fiber: Deferred[F, Fiber[F, Throwable, Unit]],
@@ -92,22 +92,20 @@ private[http4s] object Subscriptions {
       new Subscriptions[F]() {
 
         /**
-         * Cancels the subscription without sending a terminal message to the client.
+         * Cancels without a terminal message.
          */
         private def stopOnly(id: String, s: Subscription[F]): F[Unit] =
           s.stop.handleErrorWith(t => L.warn(t)(s"could not remove operation $id"))
 
         /**
-         * Cancels the subscription and sends a terminal message to the client, unless an
-         * `error` message already went to the client.
+         * Cancels, then sends `complete`, unless an `error` was already sent.
          */
         private def stopAndComplete(id: String, s: Subscription[F]): F[Unit] =
           (s.stop *> s.errorSent.get.flatMap(err => send(FromServer.Complete(id)).unlessA(err)))
             .handleErrorWith(t => L.warn(t)(s"could not remove operation $id"))
 
         /**
-         * Inserts a new operation and starts its event stream. If the id is already in use, the
-         * stream does not start and the map does not change.
+         * Adds and starts an operation. Does nothing if the id is already in use.
          */
         private def insertAndStart(
             id: String,
@@ -132,11 +130,8 @@ private[http4s] object Subscriptions {
               )
           }
 
-        // `errorSent` records that an `error` message went to the client for this id. The
-        // protocol makes `error` a terminal message, so the stream ends after the first `error`
-        // and no `complete` can follow it. The send, the flag and the removal from the map form
-        // one uncancelable step. The client can reuse the id as soon as it has the `error`
-        // message, so the entry must not outlive that message.
+        // `error` is terminal, so the stream stops at the first one. Send, flag and removal are
+        // uncancelable, because the client can reuse the id as soon as it gets the `error`.
         private def replySink(
             id: String,
             errorSent: Ref[F, Boolean],
@@ -159,19 +154,16 @@ private[http4s] object Subscriptions {
               if (m.get(id).exists(_ eq entry)) (m.removed(id), true)
               else (m, false)
             }
-            // The terminal message for this id, unless another caller took the entry out of
-            // the map or a terminal `error` message already went to the client.
+            // Sends the terminal message, unless the entry is gone or `error` was sent.
             sendLast = (m: FromServer) =>
               for {
                 own <- removeOwn
                 err <- errorSent.get
                 _ <- send(m).whenA(own && !err)
               } yield ()
-            // The stream waits for its own fiber, so it cannot end before its map entry
-            // exists. A natural end sends `complete` and a failure sends a terminal `error`.
-            // Cancellation sends nothing, because the canceller decides what the client gets.
-            // `onEnd` wraps the whole effect, so it also runs if the fiber is cancelled before fs2
-            // registers the finalizers of `events`.
+            // Natural end sends `complete`, failure sends `error`. Cancellation sends nothing,
+            // because the canceller decides. `guarantee` also covers cancellation before fs2
+            // registers finalizers.
             subscription = (Stream.exec(fiberD.get.void) ++
               events.through(replySink(id, errorSent, removeOwn)))
               .onFinalizeCase {
@@ -185,10 +177,8 @@ private[http4s] object Subscriptions {
             result <- insertAndStart(id, entry, subscription)
           } yield result).uncancelable
 
-        // A client `complete` message ends the operation. The client already stopped listening,
-        // so the server must not send a `complete` back for that id. The client can reuse the id
-        // as soon as it sent the message, and a late `complete` would end the operation that
-        // reuses it.
+        // No `complete` back: the client can already reuse the id, and a late `complete`
+        // would end the new operation.
         override def remove(id: String): F[Unit] =
           subscriptions.flatModifyFull { (poll, s) =>
             (s.removed(id), s.get(id).traverse_(sub => poll(stopOnly(id, sub))))

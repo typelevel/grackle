@@ -26,8 +26,8 @@ import org.typelevel.log4cats.Logger
 import org.typelevel.otel4s.trace.Tracer
 
 /**
- * A suite that sends client messages to an in-process connection on the virtual clock, and
- * asserts on the replies. There is no socket and no server.
+ * Sends client messages to an in-process connection on the virtual clock, and asserts on the
+ * replies. No socket, no server.
  */
 abstract class ConnectionSuite extends CatsEffectSuite {
 
@@ -46,21 +46,20 @@ abstract class ConnectionSuite extends CatsEffectSuite {
 
   protected def complete(id: String): FromClient = FromClient.Complete(id)
 
-  // The default query is `ticks`, a source stream that never ends, so the operation stays active.
+  // `ticks` never ends, so the operation stays active.
   protected def subscribe(id: String, query: String = "subscription { ticks }"): FromClient =
     FromClient.Subscribe(id, GraphQLRequest(query))
 
   protected val ack: Reply = Reply.Send(FromServer.ConnectionAck)
 
   /**
-   * The service that the connection authorizes against.
+   * Service that the connection authorizes against.
    */
   protected val testService: GraphQLService[IO] =
     TestService(TestMapping)
 
-  // Runs the script against a connection that received no `connection_init` message, then returns
-  // every reply that the connection made, after the given settle time. Use this to test the
-  // handshake itself. For everything else, use `repliesOf`.
+  // Replies of a connection without `connection_init`, after the settle time. For handshake
+  // tests only. Else, use `repliesOf`.
   protected def rawRepliesOf(
       settle: FiniteDuration,
       authenticator: Authenticator[IO] = Authenticator.open[IO]
@@ -74,16 +73,14 @@ abstract class ConnectionSuite extends CatsEffectSuite {
       }
     }
 
-  // Runs the script against an initialized connection on the virtual clock, then returns every
-  // reply that the connection made, after the given settle time. A script can sleep between
-  // messages, so a test can put a client message after the result of an operation.
+  // Replies of an initialized connection, after the settle time. Scripts can sleep, to send
+  // messages after operation results.
   protected def repliesOf(
       settle: FiniteDuration
   )(script: Connection[IO] => IO[Unit]): IO[List[Reply]] =
     rawRepliesOf(settle)(conn => conn.receive(init) *> script(conn))
 
-  // Sends the messages to an initialized connection on the virtual clock, then returns every
-  // reply that the connection made, after the given settle time.
+  // Replies of an initialized connection to the messages, after the settle time.
   protected def repliesAfter(settle: FiniteDuration)(ms: FromClient*): IO[List[Reply]] =
     repliesOf(settle)(conn => ms.toList.traverse_(conn.receive))
 }

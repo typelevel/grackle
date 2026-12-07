@@ -43,7 +43,7 @@ class SubscriptionsSuite extends CatsEffectSuite {
       subscriptions.add(id, events, IO.unit)
   }
 
-  // A short name for each message, so that a test can assert on the whole sequence.
+  // Short label per message, to assert on whole sequences.
   private def label(m: FromServer): String = m match {
     case Next(id, _, _) => s"next:$id"
     case FromServer.Error(id, _) => s"error:$id"
@@ -65,8 +65,8 @@ class SubscriptionsSuite extends CatsEffectSuite {
         def apply[A](fa: IO[A]): IO[A] = IO.sleep(200.milliseconds) *> fa
       })
 
-  // Runs one test program on the virtual clock, inside a Supervisor scope for the subscriptions.
-  // `log` reads the labels of the messages that the subscriptions sent so far.
+  // Runs a test on the virtual clock, in a Supervisor scope. `log` reads the labels of the
+  // messages sent so far.
   private def run(io: (Subscriptions[IO], IO[List[String]]) => IO[Unit])(
       implicit logger: Logger[IO]): IO[Unit] =
     TestControl.executeEmbed {
@@ -130,7 +130,7 @@ class SubscriptionsSuite extends CatsEffectSuite {
       for {
         _ <- subs.add("1", Stream.raiseError[IO](boom))
         _ <- settle
-        // A leaked entry would make one of these send a Complete for a dead subscription.
+        // Leaked entries would send a Complete for a dead subscription.
         _ <- subs.remove("1")
         _ <- subs.removeAll
         _ <- settle
@@ -140,8 +140,7 @@ class SubscriptionsSuite extends CatsEffectSuite {
   }
 
   test("an Error ends the operation: no Next and no Complete follow it") {
-    // The protocol makes Error terminal for an id. The stream must end after the first Error
-    // message, even when the source stream has more results.
+    // Error is terminal for an id, so the stream must end at the first, even with more results.
     run { (subs, log) =>
       for {
         _ <- subs.add("1", Stream(Result.failure[Json]("boom"), ok).covary[IO])
@@ -220,8 +219,8 @@ class SubscriptionsSuite extends CatsEffectSuite {
     }
   }
 
-  // `onEnd` must run if the fiber is cancelled before fs2 pulls the event stream, because its
-  // finalizers do not exist yet.
+  // `onEnd` must also run on cancellation before fs2 pulls the stream, when no finalizers
+  // exist yet.
   test("onEnd runs when remove cancels the operation at once") {
     run { (subs, _) =>
       for {

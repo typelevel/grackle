@@ -161,7 +161,7 @@ class AuthResolverSuite extends CatsEffectSuite {
       } yield {
         assert(
           replies.exists {
-            case Reply.CloseWith(GraphQLWSError.Forbidden(_)) => true; case _ => false
+            case Reply.CloseWith(GraphQLWsError.Forbidden(_)) => true; case _ => false
           },
           replies)
         val ws = warnings(ms)

@@ -28,7 +28,7 @@ import grackle.Value.StringValue
 import grackle.circe.CirceMapping
 import grackle.syntax.*
 
-// The GraphQL schema and mapping that the test suites share.
+// Schema and mapping that the test suites share.
 
 object TestMapping extends CirceMapping[IO] {
   val schema = schema"""
@@ -48,7 +48,7 @@ object TestMapping extends CirceMapping[IO] {
   val QueryType = schema.ref("Query")
   val MutationType = schema.ref("Mutation")
   val SubscriptionType = schema.ref("Subscription")
-  // A single result that arrives after 10 seconds, so a test can act while it runs.
+  // One result after 10 seconds, so that tests can act while it runs.
   private val slowResult: IO[Result[Json]] =
     IO.sleep(10.seconds).as(Result(Json.fromString("done")))
   val typeMappings = TypeMappings.unchecked(
@@ -70,11 +70,11 @@ object TestMapping extends CirceMapping[IO] {
           val r = e.getR[String]("s").map(Json.fromString)
           Stream(r, r, r).covary[IO]
         },
-        // A source stream that never ends, so a test can close the subscription while it runs.
+        // Never ends, so that tests can close the subscription while it runs.
         RootStream.computeJson("ticks") { (_, _) =>
           Stream.awakeEvery[IO](25.milliseconds).as(Result(Json.fromString("tick")))
         },
-        // Two results, then a failure of the source stream.
+        // Two results, then a source stream failure.
         RootStream.computeJson("failing") { (_, _) =>
           Stream(Result(Json.fromString("first")), Result(Json.fromString("second")))
             .covary[IO] ++

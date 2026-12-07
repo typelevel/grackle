@@ -23,12 +23,11 @@ import cats.syntax.all.*
 
 /**
  * @param ttl
- *   how long each result stays cached
+ *   lifetime of cached results
  * @param cacheDenials
- *   also cache `Auth.Denied` results. This is off by default, so clients can retry with a fixed
- *   token.
+ *   also cache `Auth.Denied`. Off by default, so that clients can retry with a fixed token.
  * @param maxEntries
- *   the most entries the cache holds at once.
+ *   maximum number of cached results
  */
 final case class AuthCacheConfig(
     ttl: FiniteDuration,
@@ -44,9 +43,14 @@ object AuthCache {
       expiry: FiniteDuration)
 
   /**
-   * Puts a cache in front of `authenticator`. Clients with the same `key` share one result, so
-   * `key` must cover every credential value that `authenticator` reads. Failures are never
-   * cached.
+   * Caches the results of `authenticator`. Failures are never cached.
+   *
+   * @param authenticator
+   *   called on a cache miss
+   * @param config
+   *   cache lifetime and size
+   * @param key
+   *   cache key. Clients with the same key share a result.
    */
   def cached[F[_]: Temporal, K](
       authenticator: Authenticator[F],
@@ -65,7 +69,7 @@ object AuthCache {
       config.ttl > FiniteDuration(0, "millis"),
       s"ttl must be positive, but got ${config.ttl}")
     Ref.of[F, Map[K, Entry[F]]](Map.empty).toResource.flatMap { cache =>
-      // Removes the entries that expired, once every `ttl`.
+      // Removes expired entries every `ttl`.
       val cleanup =
         (F.sleep(config.ttl) *> F
           .monotonic
@@ -84,15 +88,15 @@ object AuthCache {
       def evict(key: K, token: Unique.Token): F[Unit] =
         settle(key, token)(_ => none)
 
-      // Keeps only the result in the entry, so the entry no longer holds the lookup.
+      // Replaces the lookup with its result, to release what the lookup holds.
       def store(key: K, token: Unique.Token, auth: Auth): F[Unit] =
         settle(key, token)(_.copy(auth = auth.pure[F]).some)
 
-      // The unexpired entry for `key`, if any.
+      // Unexpired entry for `key`, if any.
       def getEntry(key: K, now: FiniteDuration): F[Option[Entry[F]]] =
         cache.get.map(_.get(key).filter(_.expiry > now))
 
-      // Removes expired entries, then the entry that expires soonest, to make room for a new one.
+      // Makes room for one entry: drops expired entries, else the one that expires soonest.
       def evictToLimit(entries: Map[K, Entry[F]], now: FiniteDuration): Map[K, Entry[F]] =
         if (entries.size < config.maxEntries) entries
         else {

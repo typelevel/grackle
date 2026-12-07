@@ -29,21 +29,21 @@ import grackle.Env
 
 class AuthCacheSuite extends CatsEffectSuite {
 
-  // A lookup that counts its calls, to check cache hits.
+  // Lookup that counts its calls, to check cache hits.
   private def counting(result: Auth): IO[(Ref[IO, Int], Option[String] => IO[Auth])] =
     Ref.of[IO, Int](0).map { ref => (ref, _ => ref.update(_ + 1).as(result)) }
 
-  // Credentials of a `connection_init` payload with an `Authorization` property.
+  // `connection_init` credentials with an `Authorization` property.
   private def init(authorization: Option[String]): Credentials[IO] =
     Credentials.WebSocket(
       JsonObject.fromIterable(authorization.map("Authorization" -> Json.fromString(_))).some)
 
-  // An HTTP request with the given `Authorization` header.
+  // HTTP request with the given `Authorization` header.
   private def request(authorization: String): Credentials[IO] =
     Credentials.Http(
       Request[IO]().putHeaders(Header.Raw(CIString("Authorization"), authorization)))
 
-  // A cache keyed on the `Authorization` value, in front of an authenticator that calls `lookup`.
+  // Cache keyed on `Authorization`, in front of an authenticator that calls `lookup`.
   private def cached(
       lookup: Option[String] => IO[Auth],
       config: AuthCacheConfig = AuthCacheConfig(1.minute)
@@ -161,8 +161,8 @@ class AuthCacheSuite extends CatsEffectSuite {
       counting(Auth(Env("user" -> "bob"))).flatMap {
         case (count, under) =>
           cached(under, AuthCacheConfig(1.minute, maxEntries = 3)).use { lookup =>
-            // One second between calls gives each entry its own expiry time. The fourth entry
-            // evicts the oldest, because the limit is three.
+            // One second between calls gives each entry its own expiry. With a limit of three,
+            // the fourth entry evicts the oldest.
             List("t0", "t1", "t2", "t3").traverse_(t => lookup(t.some) *> IO.sleep(1.second)) *>
               count.get.assertEquals(4) *>
               // "t1" is the oldest kept entry. Look it up first, because a miss on "t0" evicts it.
