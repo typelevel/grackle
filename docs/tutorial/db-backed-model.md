@@ -7,7 +7,7 @@ of GraphQL queries.
 ## Running the demo
 
 The demo is packaged as submodule `demo` in the Grackle project. It is a http4s-based application which can be run
-from the SBT REPL using `sbt-revolver`,
+from the SBT REPL using `sbt-revolver`.
 
 ```
 sbt:root> demo/reStart
@@ -18,12 +18,12 @@ demo INFO  - Ember-Server service bound to address: [::]:8080
 ```
 
 This application hosts the demo services for in-memory and db-backend models, as well as a web-based GraphQL client
-(GraphQL Playground) which can be used to interact with them. You can run the client for db-backend model in your
-browser at [http://localhost:8080/playground.html?endpoint=world](http://localhost:8080/playground.html?endpoint=world).
+(GraphiQL) which can be used to interact with them. You can run the client for db-backend model in your
+browser at [http://localhost:8080/world](http://localhost:8080/world).
 
 ## Query examples
 
-You can use the Playground to run queries against the model. Paste the following into the query field on left,
+You can use GraphiQL to run queries against the model. Paste the following into the query field on left,
 
 ```yaml
 query {
@@ -36,7 +36,7 @@ query {
 }
 ```
 
-Click the play button in the centre and you should see the following response on the right,
+Click the play button and you should see the following response on the right,
 
 ```json
 {
@@ -114,8 +114,8 @@ println(grackle.docs.Output.snip("demo/src/main/scala/demo/world/WorldMapping.sc
 
 ## Putting it all together
 
-To expose the GraphQL API via http4s we will use the `GraphQLService` and `DemoServer` from the [in-memory
-example](in-memory-model.md#the-service).
+To expose the GraphQL API via http4s, use the `GraphQLRoutes` of the `grackle-http4s` module. See the
+`DemoServer` from the [in-memory example](in-memory-model.md#the-service).
 
 The `run` method starts the dockerized PostgreSQL database, and exposes the GraphQL API for both the in-memory and the
 db-backend models,

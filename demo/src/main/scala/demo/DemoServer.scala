@@ -18,42 +18,36 @@ package demo
 import cats.effect.{IO, Resource}
 import cats.syntax.all._
 import com.comcast.ip4s._
-import org.http4s.{HttpApp, HttpRoutes}
+import org.http4s.HttpRoutes
 import org.http4s.ember.server.EmberServerBuilder
-import org.http4s.server.middleware.{ErrorAction, ErrorHandling, Logger}
-import org.http4s.server.staticcontent.resourceServiceBuilder
+import org.http4s.server.websocket.WebSocketBuilder2
+import org.typelevel.log4cats.Logger
+import org.typelevel.otel4s.metrics.Meter
+import org.typelevel.otel4s.trace.Tracer
 
-// #server
+import grackle.Mapping
+import grackle.http4s.{Authenticator, GraphQLRoutes, RoutesConfig}
+
 object DemoServer {
-  def mkServer(graphQLRoutes: HttpRoutes[IO]): Resource[IO, Unit] = {
-    val httpApp0 = (
-      // Routes for static resources, i.e. GraphQL Playground
-      resourceServiceBuilder[IO]("/assets").toRoutes <+>
-        // GraphQL routes
-        graphQLRoutes
-    ).orNotFound
+  // #routes
+  // The GraphQL HTTP, web socket and GraphiQL endpoints all at the same `/<path>`.
+  // `Authenticator.open` gives every client full access.
+  def mkRoutes(path: String)(mapping: Mapping[IO])(
+      implicit logger: Logger[IO],
+      tracer: Tracer[IO],
+      meter: Meter[IO]): IO[GraphQLRoutes[IO]] =
+    GraphQLRoutes(mapping, Authenticator.open[IO], RoutesConfig(graphQLPath = path))
+  // #routes
 
-    val httpApp = Logger.httpApp(true, false)(httpApp0)
-
-    val withErrorLogging: HttpApp[IO] = ErrorHandling
-      .Recover
-      .total(
-        ErrorAction.log(
-          httpApp,
-          messageFailureLogAction = errorHandler,
-          serviceErrorLogAction = errorHandler))
-
+  // #server
+  def mkServer(graphQLRoutes: WebSocketBuilder2[IO] => HttpRoutes[IO]): Resource[IO, Unit] =
     // Spin up the server ...
     EmberServerBuilder
       .default[IO]
       .withHost(ip"0.0.0.0")
       .withPort(port"8080")
-      .withHttpApp(withErrorLogging)
+      .withHttpWebSocketApp(graphQLRoutes(_).orNotFound)
       .build
       .void
-  }
-
-  def errorHandler(t: Throwable, msg: => String): IO[Unit] =
-    IO.println(msg) >> IO.println(t) >> IO.println(t.printStackTrace())
+  // #server
 }
-// #server

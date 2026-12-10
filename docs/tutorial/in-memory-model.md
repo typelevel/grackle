@@ -10,7 +10,7 @@ simple Scala data structure which captures the information required to service t
 ## Running the demo
 
 The demo is packaged as submodule `demo` in the Grackle project. It is a http4s-based application which can be run
-from the SBT REPL using `sbt-revolver`,
+from the SBT REPL using `sbt-revolver`.
 
 ```
 sbt:root> demo/reStart
@@ -21,12 +21,12 @@ demo INFO  - Ember-Server service bound to address: [::]:8080
 ```
 
 This application hosts the demo services for in-memory and db-backend models, as well as a web-based GraphQL client
-(GraphQL Playground) which can be used to interact with them. You can run the client for in-memory model in your browser
-at [http://localhost:8080/playground.html?endpoint=starwars](http://localhost:8080/playground.html?endpoint=starwars).
+(GraphiQL) which can be used to interact with them. You can run the client for in-memory model in your browser
+at [http://localhost:8080/starwars](http://localhost:8080/starwars).
 
 ## Query examples
 
-You can use the Playground to run queries against the model. Paste the following into the query field on left,
+You can use GraphiQL to run queries against the model. Paste the following into the query field on left,
 
 ```yaml
 query {
@@ -37,7 +37,7 @@ query {
 }
 ```
 
-Click the play button in the centre and you should see the following response on the right,
+Click the play button and you should see the following response on the right,
 
 ```json
 {
@@ -306,13 +306,19 @@ is executed, navigation will start with that `Cursor` and the corresponding Grap
 ## The service
 
 What we've seen so far allows us to compile and execute GraphQL queries against our in-memory model. We now need to
-expose that via HTTP. The following shows how we do that for http4s,
+expose that via HTTP. The `grackle-http4s` module does that for http4s. Build a `HttpRoutes` using `grackle.http4s.GraphQLRoutes` for your mapping:
 
 ```scala mdoc:passthrough
-println(grackle.docs.Output.snip("demo/src/main/scala/demo/GraphQLService.scala", "#service"))
+println(grackle.docs.Output.snip("demo/src/main/scala/demo/DemoServer.scala", "#routes"))
 ```
 
-The GraphQL specification supports queries both via HTTP GET and POST requests, so we provide routes for both methods.
+By default the routes serve everything at one path, `/graphql`. At that path are:
+
+* Queries and mutations over HTTP.
+* Queries, mutations and subscriptions over WebSocket, with the `graphql-ws` protocol.
+* The GraphiQL web client.
+
+The GraphQL specification supports queries both via HTTP GET and POST requests, as well as the new HTTP query.
 For queries via GET the query is embedded in the URI query string in the form `... ?query=<URI encoded GraphQL
 query>`. For queries via POST, the query is embedded in a JSON value of the form,
 
@@ -323,24 +329,28 @@ query>`. For queries via POST, the query is embedded in a JSON value of the form
 }
 ```
 
-In each of these cases we extract the operation name and query from the request and pass them to the service for
-compilation and execution.
+Use `Authenticator` to check authentication of your users. The demo has no users, so it
+uses `Authenticator.open`, which gives every client full access.
 
 Many GraphQL client tools expect servers to be able to respond to a query named `IntrospectionQuery` returning a
 representation of the GraphQL schema supported by the endpoint which they use to provide client-side highlighting,
-validation, auto completion etc. The demo service provides this as well as normal query execution.
+validation, auto completion etc. The routes provide this as well as normal query execution.
 
 ## Putting it all together
 
 Finally we need to run all of this on top of http4s. Here we have a simple `IOApp` running an `EmberServer` with the
-`StarWarsService` defined above, and a `ResourceService` to serve the GraphQL Playground web client,
+Star Wars routes defined above.
 
 ```scala
 object Main extends IOApp {
+  implicit val logger: Logger[IO] = Slf4jLogger.getLogger[IO]
+  implicit val tracer: Tracer[IO] = Tracer.noop[IO]
+  implicit val meter: Meter[IO] = Meter.noop[IO]
+
   def run(args: List[String]): IO[ExitCode] = {
     (for {
-      starWarsRoutes <- StarWarsMapping[IO].map(mkRoutes("starwars"))
-      _              <- mkServer(starWarsRoutes)
+      starWars <- StarWarsMapping[IO].evalMap(mkRoutes("starwars"))
+      _        <- mkServer(wsb => starWars.routes(wsb))
     } yield ()).useForever
   }
 }
