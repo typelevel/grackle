@@ -17,11 +17,11 @@ package compiler
 
 import io.circe.literal._
 import munit.CatsEffectSuite
-import utils.QueryLocations._
 
 import grackle._
 import grackle.Query._
 import grackle.syntax._
+import grackle.utils.QueryLocations._
 
 final class SkipIncludeSuite extends CatsEffectSuite {
   test("skip/include field") {

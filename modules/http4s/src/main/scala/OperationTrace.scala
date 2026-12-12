@@ -36,7 +36,14 @@ import org.typelevel.otel4s.semconv.attributes.ExceptionAttributes.{
 import org.typelevel.otel4s.semconv.experimental.attributes.GraphqlExperimentalAttributes.*
 import org.typelevel.otel4s.trace.{Span, SpanFinalizer, SpanKind, StatusCode, Tracer}
 
-import grackle.{Ast, Operation, Problem, Result}
+import grackle.{
+  DefinitionSummary,
+  ExecutableDocument,
+  Operation,
+  OperationKind,
+  Problem,
+  Result
+}
 import grackle.Problem.PathSegment
 
 /**
@@ -74,7 +81,7 @@ private[http4s] final class OperationTrace[F[_]] private (
     val ctx: RequestContext,
     val document: String,
     val operationName: Option[String],
-    parsedDocument: Eval[Option[Ast.Document]],
+    parsedDocument: Eval[Option[ExecutableDocument]],
     clientOperationId: Option[String],
     hashAttribute: Eval[Attribute[String]],
     nameAttribute: Option[Attribute[String]],
@@ -444,7 +451,7 @@ private[http4s] object OperationTrace {
       document: String,
       operationName: Option[String],
       clientOperationId: Option[String],
-      parse: String => Option[Ast.Document],
+      parse: String => Option[ExecutableDocument],
       kind: SpanKind
   )(implicit F: Temporal[F], T: Tracer[F]): F[OperationTrace[F]] = {
     // Lazy, because only spans use the hash, and no-op tracers never evaluate it.
@@ -483,30 +490,23 @@ private[http4s] object OperationTrace {
    * else the only one. `None` if neither applies.
    */
   def operationTypeOf(
-      document: Ast.Document,
+      document: ExecutableDocument,
       operationName: Option[String]
   ): Option[GraphqlOperationTypeValue] = {
-    val ops = document.collect { case op: Ast.OperationDefinition => op }
+    val ops = document.definitions.collect { case op: DefinitionSummary.Operation => op }
     val selected = operationName match {
-      case Some(name) =>
-        ops.collectFirst {
-          case op: Ast.OperationDefinition.Operation if op.name.exists(_.value == name) => op
-        }
+      case Some(_) => ops.find(_.name == operationName)
       case None =>
         ops match {
           case List(op) => op.some
           case _ => none
         }
     }
-    selected.map {
-      case _: Ast.OperationDefinition.QueryShorthand => GraphqlOperationTypeValue.Query
-      case op: Ast.OperationDefinition.Operation =>
-        op.operationType match {
-          case Ast.OperationType.Query => GraphqlOperationTypeValue.Query
-          case Ast.OperationType.Mutation => GraphqlOperationTypeValue.Mutation
-          case Ast.OperationType.Subscription => GraphqlOperationTypeValue.Subscription
-        }
-    }
+    selected.map(_.kind match {
+      case OperationKind.Query => GraphqlOperationTypeValue.Query
+      case OperationKind.Mutation => GraphqlOperationTypeValue.Mutation
+      case OperationKind.Subscription => GraphqlOperationTypeValue.Subscription
+    })
   }
 
   /**

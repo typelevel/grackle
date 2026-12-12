@@ -48,7 +48,8 @@ trait QueryParser {
    *
    * GraphQL errors and warnings are accumulated in the result.
    */
-  def parseDocument(doc: Ast.Document): Result[(List[UntypedOperation], List[UntypedFragment])]
+  private[grackle] def parseDocument(
+      doc: Ast.Document): Result[(List[UntypedOperation], List[UntypedFragment])]
 }
 
 object QueryParser {
@@ -77,7 +78,7 @@ object QueryParser {
      *
      * GraphQL errors and warnings are accumulated in the result.
      */
-    def parseDocument(
+    private[grackle] def parseDocument(
         doc: Document): Result[(List[UntypedOperation], List[UntypedFragment])] = {
       val ops0 = doc.collect { case op: OperationDefinition => op }
       val fragments0 = doc.collect { case frag: FragmentDefinition => frag }
@@ -129,7 +130,7 @@ object QueryParser {
           for {
             dv <- dv0.traverse(Value.fromAst)
             dirs <- parseDirectives(dirs0)
-          } yield UntypedVarDef(nme, tpe, dv, dirs, location)
+          } yield UntypedVarDef(nme, VariableType.fromAst(tpe), dv, dirs, location)
       }
 
     /**
@@ -565,30 +566,22 @@ class QueryCompiler(
     }
 
   /**
-   * Compiles a type AST to a type in the target schema.
+   * Compiles a variable type to a type in the target schema.
    *
    * GraphQL errors and warnings are accumulated in the result.
    */
-  def compileType(tpe: Ast.Type): Result[Type] = {
-    def loop(tpe: Ast.Type, nonNull: Boolean): Result[Type] = tpe match {
-      case Ast.Type.NonNull(Left(named)) => loop(named, true)
-      case Ast.Type.NonNull(Right(list)) => loop(list, true)
-      case Ast.Type.List(elem) =>
-        loop(elem, false).map(e => if (nonNull) ListType(e) else NullableType(ListType(e)))
-      case Ast.Type.Named(name) =>
-        schema.definition(name.value) match {
-          case None => Result.failure(s"Undefined type '${name.value}'")
-          case Some(tpe) => (if (nonNull) tpe else NullableType(tpe)).success
+  def compileType(tpe: VariableType): Result[Type] = {
+    def wrap(tpe0: Type): Type = if (tpe.nonNull) tpe0 else NullableType(tpe0)
+
+    tpe match {
+      case VariableType.ListOf(elem, _) => compileType(elem).map(e => wrap(ListType(e)))
+      case VariableType.Named(name, _) =>
+        schema.definition(name) match {
+          case None => Result.failure(s"Undefined type '$name'")
+          case Some(tpe) => wrap(tpe).success
         }
     }
-    loop(tpe, false)
   }
-
-  /**
-   * The source locations `locations`, without duplicates and in document order
-   */
-  private def inDocumentOrder(locations: List[(Int, Int)]): List[(Int, Int)] =
-    locations.distinct.sorted
 
   /**
    * Validates the variables and fragments of the operations `ops`, whose fragments are `frags`.
@@ -602,159 +595,20 @@ class QueryCompiler(
       ops: List[UntypedOperation],
       frags: List[UntypedFragment],
       reportUnused: Boolean): List[Problem] = {
-    val (uniqueFrags, duplicateFrags) =
-      frags.map(_.name).foldLeft((Set.empty[String], Set.empty[String])) {
-        case ((unique, duplicate), nme) =>
-          if (unique.contains(nme)) (unique, duplicate + nme)
-          else (unique + nme, duplicate)
+    val ops0 =
+      ops.map { op =>
+        DocumentChecks.Operation(
+          op.variables.map(v => (v.name, v.location)),
+          collectQueryRefs(op.query).leftMap(_ ++ collectDirectiveRefs(op.directives)))
+      }
+    val frags0 =
+      frags.map { frag =>
+        (
+          frag.name,
+          collectQueryRefs(frag.child).leftMap(_ ++ collectDirectiveRefs(frag.directives)))
       }
 
-    if (duplicateFrags.nonEmpty)
-      duplicateFrags.toList.map(nme => Problem(s"Fragment '$nme' is defined more than once"))
-    else {
-      val fragRefs: Map[String, (Set[String], Map[String, List[(Int, Int)]])] =
-        frags.map { frag => (frag.name, collectQueryRefs(frag.child)) }.toMap
-
-      // The source locations of the spreads of `frag` in the fragment `from`
-      def spreadLocations(from: String, frag: String): List[(Int, Int)] =
-        fragRefs.get(from).flatMap(_._2.get(frag)).getOrElse(Nil)
-
-      // Find a fragment which is reachable from itself, if any.
-      //
-      // `inProgress` is the stack of fragments which have been entered but not finished, most
-      // recent first, each paired with its references yet to be explored. `seen` records each
-      // fragment reached so far as `InProgress`, while it is on the stack, or `Done`, once its
-      // references have been explored in full without discovering a cycle. Reaching an
-      // `InProgress` fragment again is a cycle; reaching a `Done` fragment again isn't, because
-      // it is merely reachable by more than one route.
-      //
-      // A cycle is yielded as the fragment which contains the spread that closes it, paired
-      // with the fragment which that spread refers to.
-      def findCycle: Option[(String, String)] = {
-        sealed trait Visit
-        case object InProgress extends Visit
-        case object Done extends Visit
-
-        def refs(frag: String): List[String] =
-          fragRefs.get(frag).map(_._2.keys.toList).getOrElse(Nil)
-
-        @tailrec
-        def visit(
-            inProgress: List[(String, List[String])],
-            seen: Map[String, Visit]): Either[(String, String), Map[String, Visit]] =
-          inProgress match {
-            case Nil => Right(seen)
-            case (frag, Nil) :: rest => visit(rest, seen.updated(frag, Done))
-            case (frag, ref :: pending) :: rest =>
-              seen.get(ref) match {
-                case Some(InProgress) => Left((frag, ref))
-                case Some(Done) => visit((frag, pending) :: rest, seen)
-                case None =>
-                  visit(
-                    (ref, refs(ref)) :: (frag, pending) :: rest,
-                    seen.updated(ref, InProgress))
-              }
-          }
-
-        uniqueFrags
-          .foldLeft(
-            Right(Map.empty[String, Visit]): Either[(String, String), Map[String, Visit]]) {
-            (acc, frag) =>
-              acc.flatMap { seen =>
-                if (seen.contains(frag)) Right(seen)
-                else visit(List((frag, refs(frag))), seen.updated(frag, InProgress))
-              }
-          }
-          .left
-          .toOption
-      }
-
-      findCycle match {
-        case Some((closing, from)) =>
-          List(
-            Problem(
-              s"Fragment cycle starting from '$from'",
-              inDocumentOrder(spreadLocations(closing, from))))
-        case _ =>
-          def validateOp(
-              op: UntypedOperation,
-              pendingFrags: Set[String]): (List[Problem], Set[String]) = {
-            val pendingVars = op.variables.map(_.name).toSet
-            val (dqv, dqf) = collectQueryRefs(op.query)
-
-            @tailrec
-            def closeRefs(
-                pendingFrags: List[String],
-                seenVars: Set[String],
-                seenFrags: Set[String]): (Set[String], Set[String]) =
-              pendingFrags match {
-                case Nil => (seenVars, seenFrags)
-                case hd :: tl =>
-                  if (seenFrags.contains(hd)) closeRefs(tl, seenVars, seenFrags)
-                  else {
-                    fragRefs.get(hd) match {
-                      case None =>
-                        closeRefs(tl, seenVars, seenFrags + hd)
-                      case Some((v, f)) =>
-                        closeRefs(f.keys.toList ::: tl, seenVars ++ v, seenFrags + hd)
-                    }
-                  }
-              }
-
-            val (qv, qf) = closeRefs(dqf.keys.toList, dqv, Set.empty)
-
-            val varProblems =
-              if (qv == pendingVars) Nil
-              else {
-                val undefinedProblems =
-                  qv.diff(pendingVars)
-                    .toList
-                    .map(nme => Problem(s"Variable '$nme' is undefined"))
-
-                val unusedProblems =
-                  if (!reportUnused) Nil
-                  else
-                    op.variables
-                      .filterNot(v => qv.contains(v.name))
-                      .map(v => Problem(s"Variable '${v.name}' is unused", v.location.toList))
-
-                undefinedProblems ++ unusedProblems
-              }
-
-            val fragProblems =
-              if (qf.subsetOf(uniqueFrags)) Nil
-              else {
-                val undefined = qf.diff(uniqueFrags)
-                // The spreads of an undefined fragment, in the operation and in the
-                // fragments which it reaches
-                def undefinedLocations(nme: String): List[(Int, Int)] =
-                  inDocumentOrder(
-                    dqf.getOrElse(nme, Nil) ++ qf.toList.flatMap(spreadLocations(_, nme)))
-                val undefinedProblems =
-                  undefined
-                    .toList
-                    .map(nme =>
-                      Problem(s"Fragment '$nme' is undefined", undefinedLocations(nme)))
-                undefinedProblems
-              }
-
-            (varProblems ++ fragProblems, pendingFrags.diff(qf))
-          }
-
-          val (opProblems, unreferencedFrags) =
-            ops.foldLeft((List.empty[Problem], uniqueFrags)) {
-              case ((acc, pendingFrags), op) =>
-                val (problems, pendingFrags0) = validateOp(op, pendingFrags)
-                (acc ++ problems, pendingFrags0)
-            }
-
-          val unreferencedFragProblems =
-            if (!reportUnused) Nil
-            else unreferencedFrags.toList.map(nme => Problem(s"Fragment '$nme' is unused"))
-
-          opProblems ++ unreferencedFragProblems
-      }
-    }
+    DocumentChecks.checkVariablesAndFragments(ops0, frags0, reportUnused).map(_.merge)
   }
 
   /**
@@ -846,7 +700,7 @@ class QueryCompiler(
 
       // The source locations of `sels`, in document order
       def locationsOf(sels: List[UntypedSelect]): List[(Int, Int)] =
-        inDocumentOrder(sels.flatMap(_.location))
+        DocumentChecks.inDocumentOrder(sels.flatMap(_.location))
 
       // Checks that the supplied queries are mergeable
       def validateQueries(queries: List[(NamedType, Query)]): List[Problem] = {
@@ -1257,19 +1111,13 @@ object QueryCompiler {
       query: Query): (Set[String], Map[String, List[(Int, Int)]]) = {
     val noRefs = (Set.empty[String], Map.empty[String, List[(Int, Int)]])
 
-    def argRefs(args: List[Binding]): Set[String] =
-      args.foldMap(arg => collectValueRefs(arg.value))
-
-    def dirRefs(dirs: List[Directive]): Set[String] =
-      dirs.foldMap(dir => argRefs(dir.args))
-
     def loop(q: Query): (Set[String], Map[String, List[(Int, Int)]]) = q match {
       case UntypedSelect(_, _, args, dirs, child, _) =>
-        loop(child).leftMap(argRefs(args) ++ dirRefs(dirs) ++ _)
+        loop(child).leftMap(collectArgRefs(args) ++ collectDirectiveRefs(dirs) ++ _)
       case UntypedFragmentSpread(nme, dirs, location) =>
-        (dirRefs(dirs), Map(nme -> location.toList))
+        (collectDirectiveRefs(dirs), Map(nme -> location.toList))
       case UntypedInlineFragment(_, dirs, child, _) =>
-        loop(child).leftMap(dirRefs(dirs) ++ _)
+        loop(child).leftMap(collectDirectiveRefs(dirs) ++ _)
       case Group(children) => children.foldMap(loop)
       case Select(_, _, child, _) => loop(child)
       case Narrow(_, child) => loop(child)
@@ -1289,6 +1137,18 @@ object QueryCompiler {
 
     loop(query)
   }
+
+  /**
+   * The names of the variables which the arguments of `dirs` refer to.
+   */
+  private[grackle] def collectDirectiveRefs(dirs: List[Directive]): Set[String] =
+    dirs.foldMap(dir => collectArgRefs(dir.args))
+
+  /**
+   * The names of the variables which `args` refer to.
+   */
+  private[grackle] def collectArgRefs(args: List[Binding]): Set[String] =
+    args.foldMap(arg => collectValueRefs(arg.value))
 
   /**
    * The names of the variables which `value` refers to.

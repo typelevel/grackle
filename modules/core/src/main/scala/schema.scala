@@ -23,7 +23,6 @@ import io.circe.Json
 import org.tpolecat.sourcepos.SourcePos
 
 import grackle.Ast.{
-  DirectiveLocation,
   InterfaceTypeDefinition,
   ObjectTypeDefinition,
   TypeDefinition,
@@ -1115,7 +1114,7 @@ object Value {
 
   case object AbsentValue extends Value
 
-  def fromAst(value: Ast.Value): Result[Value] = {
+  private[grackle] def fromAst(value: Ast.Value): Result[Value] = {
     value match {
       case Ast.Value.IntValue(i) => IntValue(i).success
       case Ast.Value.FloatValue(d) => FloatValue(d).success
@@ -1478,7 +1477,7 @@ case class Directive(
 )
 
 object Directive {
-  def fromAst(d: Ast.Directive): Result[Directive] = {
+  private[grackle] def fromAst(d: Ast.Directive): Result[Directive] = {
     val Ast.Directive(Ast.Name(nme), args) = d
     args
       .traverse { case (Ast.Name(nme), value) => Value.fromAst(value).map(Binding(nme, _)) }
@@ -1489,39 +1488,31 @@ object Directive {
     def validateTypeDirectives(tpe: NamedType): List[Problem] =
       tpe match {
         case o: ObjectType =>
-          validateDirectives(schema, Ast.DirectiveLocation.OBJECT, o.directives, Map.empty) ++
+          validateDirectives(schema, DirectiveLocation.OBJECT, o.directives, Map.empty) ++
             o.fields.flatMap(validateFieldDirectives)
         case i: InterfaceType =>
-          validateDirectives(
-            schema,
-            Ast.DirectiveLocation.INTERFACE,
-            i.directives,
-            Map.empty) ++
+          validateDirectives(schema, DirectiveLocation.INTERFACE, i.directives, Map.empty) ++
             i.fields.flatMap(validateFieldDirectives)
         case u: UnionType =>
-          validateDirectives(schema, Ast.DirectiveLocation.UNION, u.directives, Map.empty)
+          validateDirectives(schema, DirectiveLocation.UNION, u.directives, Map.empty)
         case e: EnumType =>
-          validateDirectives(schema, Ast.DirectiveLocation.ENUM, e.directives, Map.empty) ++
+          validateDirectives(schema, DirectiveLocation.ENUM, e.directives, Map.empty) ++
             e.enumValues
               .flatMap(v =>
                 validateDirectives(
                   schema,
-                  Ast.DirectiveLocation.ENUM_VALUE,
+                  DirectiveLocation.ENUM_VALUE,
                   v.directives,
                   Map.empty))
         case s: ScalarType =>
-          validateDirectives(schema, Ast.DirectiveLocation.SCALAR, s.directives, Map.empty)
+          validateDirectives(schema, DirectiveLocation.SCALAR, s.directives, Map.empty)
         case i: InputObjectType =>
-          validateDirectives(
-            schema,
-            Ast.DirectiveLocation.INPUT_OBJECT,
-            i.directives,
-            Map.empty) ++
+          validateDirectives(schema, DirectiveLocation.INPUT_OBJECT, i.directives, Map.empty) ++
             i.inputFields
               .flatMap(f =>
                 validateDirectives(
                   schema,
-                  Ast.DirectiveLocation.INPUT_FIELD_DEFINITION,
+                  DirectiveLocation.INPUT_FIELD_DEFINITION,
                   f.directives,
                   Map.empty))
         case _ => Nil
@@ -1530,7 +1521,7 @@ object Directive {
     def validateFieldDirectives(field: Field): List[Problem] =
       validateDirectives(
         schema,
-        Ast.DirectiveLocation.FIELD_DEFINITION,
+        DirectiveLocation.FIELD_DEFINITION,
         field.directives,
         Map.empty) ++
         field
@@ -1538,13 +1529,13 @@ object Directive {
           .flatMap(a =>
             validateDirectives(
               schema,
-              Ast.DirectiveLocation.ARGUMENT_DEFINITION,
+              DirectiveLocation.ARGUMENT_DEFINITION,
               a.directives,
               Map.empty))
 
     validateDirectives(
       schema,
-      Ast.DirectiveLocation.SCHEMA,
+      DirectiveLocation.SCHEMA,
       schema.schemaType.directives,
       Map.empty) ++
       (schema.schemaType match {
@@ -1562,7 +1553,7 @@ object Directive {
     // The problems of the directives `dirs` at `dirLocation`, reported at the source location
     // `at`
     def validateAt(
-        dirLocation: Ast.DirectiveLocation,
+        dirLocation: DirectiveLocation,
         dirs: List[Directive],
         at: Option[(Int, Int)]): List[Problem] =
       validateDirectives(schema, dirLocation, dirs, vars).map(_.atLocations(at.toList))
@@ -1571,11 +1562,11 @@ object Directive {
       def loop(query: Query): List[Problem] =
         query match {
           case UntypedSelect(_, _, _, dirs, child, location) =>
-            validateAt(Ast.DirectiveLocation.FIELD, dirs, location) ++ loop(child)
+            validateAt(DirectiveLocation.FIELD, dirs, location) ++ loop(child)
           case UntypedFragmentSpread(_, dirs, location) =>
-            validateAt(Ast.DirectiveLocation.FRAGMENT_SPREAD, dirs, location)
+            validateAt(DirectiveLocation.FRAGMENT_SPREAD, dirs, location)
           case UntypedInlineFragment(_, dirs, child, location) =>
-            validateAt(Ast.DirectiveLocation.INLINE_FRAGMENT, dirs, location) ++ loop(child)
+            validateAt(DirectiveLocation.INLINE_FRAGMENT, dirs, location) ++ loop(child)
           case Select(_, _, child, _) => loop(child)
           case Group(children) => children.flatMap(loop)
           case Narrow(_, child) => loop(child)
@@ -1598,26 +1589,23 @@ object Directive {
 
     def operationWarnings(op: UntypedOperation): List[Problem] = {
       lazy val opLocation = op match {
-        case _: UntypedQuery => Ast.DirectiveLocation.QUERY
-        case _: UntypedMutation => Ast.DirectiveLocation.MUTATION
-        case _: UntypedSubscription => Ast.DirectiveLocation.SUBSCRIPTION
+        case _: UntypedQuery => DirectiveLocation.QUERY
+        case _: UntypedMutation => DirectiveLocation.MUTATION
+        case _: UntypedSubscription => DirectiveLocation.SUBSCRIPTION
       }
 
       val varWarnings = op
         .variables
         .flatMap(v =>
-          validateAt(Ast.DirectiveLocation.VARIABLE_DEFINITION, v.directives, v.location))
+          validateAt(DirectiveLocation.VARIABLE_DEFINITION, v.directives, v.location))
       val opWarnings = validateAt(opLocation, op.directives, op.location)
       val childWarnings = queryWarnings(op.query)
       varWarnings ++ opWarnings ++ childWarnings
     }
 
     def fragmentWarnings(frag: UntypedFragment): List[Problem] = {
-      val defnWarnings = validateDirectives(
-        schema,
-        Ast.DirectiveLocation.FRAGMENT_DEFINITION,
-        frag.directives,
-        vars)
+      val defnWarnings =
+        validateDirectives(schema, DirectiveLocation.FRAGMENT_DEFINITION, frag.directives, vars)
       val childWarnings = queryWarnings(frag.child)
       defnWarnings ++ childWarnings
     }
@@ -1630,7 +1618,7 @@ object Directive {
 
   def validateDirectiveOccurrences(
       schema: Schema,
-      location: Ast.DirectiveLocation,
+      location: DirectiveLocation,
       directives: List[Directive]): List[Problem] = {
     val (locationProblems, repetitionProblems) =
       directives.foldLeft((List.empty[Problem], List.empty[Problem])) {
@@ -1657,7 +1645,7 @@ object Directive {
 
   def validateDirectives(
       schema: Schema,
-      location: Ast.DirectiveLocation,
+      location: DirectiveLocation,
       directives: List[Directive],
       vars: Vars): List[Problem] = {
     val occurrenceProblems = validateDirectiveOccurrences(schema, location, directives)
@@ -1718,7 +1706,8 @@ object Directive {
  */
 trait SchemaParser {
   def parseText(text: String)(implicit pos: SourcePos): Result[Schema]
-  def parseDocument(doc: Ast.Document)(implicit sourcePos: SourcePos): Result[Schema]
+  private[grackle] def parseDocument(doc: Ast.Document)(
+      implicit sourcePos: SourcePos): Result[Schema]
 }
 
 object SchemaParser {
@@ -1748,7 +1737,8 @@ object SchemaParser {
         schema <- parseDocument(doc)
       } yield schema
 
-    def parseDocument(doc: Document)(implicit sourcePos: SourcePos): Result[Schema] = {
+    private[grackle] def parseDocument(doc: Document)(
+        implicit sourcePos: SourcePos): Result[Schema] = {
       object schema extends Schema {
         var baseTypes: List[NamedType] = Nil
         var baseSchemaType1: Option[NamedType] = null

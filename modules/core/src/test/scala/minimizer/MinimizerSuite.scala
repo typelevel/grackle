@@ -13,12 +13,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package minimizer
+package grackle.minimizer
 
 import munit.CatsEffectSuite
-import utils.QueryLocations._
 
 import grackle.{GraphQLParser, QueryMinimizer, Result}
+import grackle.utils.QueryLocations._
 
 final class MinimizerSuite extends CatsEffectSuite {
   val parser = GraphQLParser(GraphQLParser.defaultConfig)

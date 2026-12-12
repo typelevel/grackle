@@ -27,7 +27,7 @@ import org.typelevel.otel4s.metrics.Meter
 import org.typelevel.otel4s.semconv.experimental.attributes.GraphqlExperimentalAttributes.*
 import org.typelevel.otel4s.trace.{SpanKind, Tracer}
 
-import grackle.{Ast, Mapping, Operation, Problem, Result}
+import grackle.{ExecutableDocument, Mapping, Operation, Problem, Result}
 import grackle.QueryCompiler.IntrospectionLevel
 import grackle.ValidationFailure.Severity
 
@@ -80,8 +80,8 @@ private[http4s] final class GraphQLService[F[_]: Tracer](
         )
     }
 
-  private def parseDocument(document: String): Option[Ast.Document] =
-    mapping.graphQLParser.parseText(document).toOption
+  private def parseDocument(document: String): Option[ExecutableDocument] =
+    ExecutableDocument.parse(document, mapping.graphQLParser).toOption
 
   /**
    * `error.type` of a compile failure: `code` of the first error, else parse or validation

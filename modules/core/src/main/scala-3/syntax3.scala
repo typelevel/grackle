@@ -18,13 +18,10 @@ package grackle
 import cats.syntax.all._
 import org.typelevel.literally.Literally
 
-import grackle.Ast.Document
-
 trait VersionSpecificSyntax:
 
   extension (inline ctx: StringContext)
     inline def schema(inline args: Any*): Schema = ${ SchemaLiteral('ctx, 'args) }
-    inline def doc(inline args: Any*): Document = ${ DocumentLiteral('ctx, 'args) }
 
 object SchemaLiteral extends Literally[Schema]:
   def validate(s: String)(using Quotes) =
@@ -33,19 +30,6 @@ object SchemaLiteral extends Literally[Schema]:
       .bimap(
         nec => s"Invalid schema:${nec.toList.distinct.mkString("\n  🐞 ", "\n  🐞 ", "\n")}",
         _ => '{ Schema(${ Expr(s) }, CompiletimeParsers.schemaParser).toOption.get }
-      )
-
-object DocumentLiteral extends Literally[Document]:
-  def validate(s: String)(using Quotes) =
-    CompiletimeParsers
-      .parser
-      .parseText(s)
-      .toEither
-      .bimap(
-        _.fold(
-          thr => show"Invalid document: ${thr.getMessage}",
-          _.toList.mkString("\n  🐞 ", "\n  🐞 ", "\n")),
-        _ => '{ CompiletimeParsers.parser.parseText(${ Expr(s) }).toOption.get }
       )
 
 object CompiletimeParsers:

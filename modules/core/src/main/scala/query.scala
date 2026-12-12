@@ -296,7 +296,7 @@ object Query {
    */
   case class UntypedVarDef(
       name: String,
-      tpe: Ast.Type,
+      tpe: VariableType,
       default: Option[Value],
       directives: List[Directive],
       location: Option[(Int, Int)] = None)

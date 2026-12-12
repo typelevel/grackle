@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package arb
+package grackle.arb
 
 import org.scalacheck.{Arbitrary, Gen}
 

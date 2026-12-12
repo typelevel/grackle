@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package parser
+package grackle.parser
 
 import munit.CatsEffectSuite
 
@@ -24,13 +24,12 @@ import grackle.Ast.OperationType._
 import grackle.Ast.Selection._
 import grackle.Ast.Type.Named
 import grackle.Ast.Value._
-import grackle.syntax._
 
 final class ParserSuite extends CatsEffectSuite {
   val parser = mkParser()
 
   test("simple query") {
-    val query = doc"""
+    val query = """
       query {
         character(id: 1000) {
           name
@@ -58,7 +57,7 @@ final class ParserSuite extends CatsEffectSuite {
         location = Some((2, 7))
       )
 
-    assertEquals(query, List(expected))
+    assertEquals(parser.parseText(query), Result.success(List(expected)))
   }
 
   test("multiple parameters (commas)") {

@@ -568,6 +568,43 @@ final class VariablesSuite extends CatsEffectSuite {
     assertEquals(compiled, expected)
   }
 
+  test("variables used only in the directives of a definition") {
+    val query = """
+      query Q($a: Boolean!, $b: Boolean!) @dir(if: $a) {
+        ...F
+      }
+      fragment F on Query @dir(if: $b) {
+        user(id: 4) {
+          id
+        }
+      }
+    """
+
+    val problems =
+      VariablesMapping.queryParser.parseText(query).map {
+        case (ops, frags) =>
+          VariablesMapping
+            .compiler
+            .validateVariablesAndFragments(ops, frags, reportUnused = true)
+      }
+
+    assertEquals(problems, Result.success(Nil))
+  }
+
+  test("variable undefined in the directives of an operation") {
+    val query = """
+      query Q @dir(if: $a) {
+        user(id: 4) {
+          id
+        }
+      }
+    """
+
+    val compiled = VariablesMapping.compiler.compile(query)
+
+    assertEquals(compiled, Result.failure(Problem("Variable 'a' is undefined")))
+  }
+
   test("variable unused (2)") {
     val query = """
       query getZuckProfile($devicePicSize: Int) {

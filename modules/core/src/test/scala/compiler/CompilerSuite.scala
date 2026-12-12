@@ -20,7 +20,6 @@ import cats.effect.IO
 import cats.implicits._
 import io.circe.literal._
 import munit.CatsEffectSuite
-import utils.QueryLocations._
 
 import grackle._
 import grackle.Predicate._
@@ -30,6 +29,7 @@ import grackle.QueryCompiler.ComponentElaborator.TrivialJoin
 import grackle.UntypedOperation._
 import grackle.Value._
 import grackle.syntax._
+import grackle.utils.QueryLocations._
 
 final class CompilerSuite extends CatsEffectSuite {
   val queryParser = QueryParser(
