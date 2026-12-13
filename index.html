@@ -148,6 +148,9 @@
         particular it can be compiled to efficient SQL and in that regard currently supports Postgres via
         <a href="https://tpolecat.github.io/doobie/">Doobie</a> or <a href="https://typelevel.org/skunk/">Skunk</a> and Oracle and SQL Server via
         Doobie.</p>
+        <p>The <code>grackle-http4s</code> module provides a <a href="https://http4s.org/">http4s</a> route for mappings. It handles queries and mutations over
+        HTTP, subscriptions over WebSocket with the <a href="https://github.com/enisdenjo/graphql-ws/blob/98b3e23fc7e1734787bf0faf9e5c2557beb941b4/PROTOCOL.md"><code>graphql-ws</code></a> protocol, and serves the
+        <a href="https://github.com/graphql/graphiql">GraphiQL</a> web client.</p>
         <p>Grackle is an <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0 licensed</a> Typelevel project and is available
         for Scala 2/3 and for <a href="https://www.scala-js.org/">Scala.js</a> and <a href="https://scala-native.org/en/stable/">Scala Native</a>.</p>
         <p>Work has been generously sponsored by
@@ -180,7 +183,10 @@
 </span><span class="identifier">libraryDependencies</span><span> += </span><span class="string-literal">&quot;org.typelevel&quot;</span><span> %% </span><span class="string-literal">&quot;grackle-doobie-oracle&quot;</span><span> % </span><span class="string-literal">&quot;0.31.0&quot;</span><span>
 
 </span><span class="comment">// Optional: support for SQL Server backend via Doobie (JVM only)
-</span><span class="identifier">libraryDependencies</span><span> += </span><span class="string-literal">&quot;org.typelevel&quot;</span><span> %% </span><span class="string-literal">&quot;grackle-doobie-mssql&quot;</span><span> % </span><span class="string-literal">&quot;0.31.0&quot;</span></code></pre>
+</span><span class="identifier">libraryDependencies</span><span> += </span><span class="string-literal">&quot;org.typelevel&quot;</span><span> %% </span><span class="string-literal">&quot;grackle-doobie-mssql&quot;</span><span> % </span><span class="string-literal">&quot;0.31.0&quot;</span><span>
+
+</span><span class="comment">// Optional: http4s routes for HTTP, WebSocket and GraphiQL
+</span><span class="identifier">libraryDependencies</span><span> += </span><span class="string-literal">&quot;org.typelevel&quot;</span><span> %% </span><span class="string-literal">&quot;grackle-http4s&quot;</span><span> % </span><span class="string-literal">&quot;0.31.0&quot;</span></code></pre>
         
         <h2 id="running-tests-for-database-backed-mappings" class="section"><a class="anchor-link left" href="#running-tests-for-database-backed-mappings"><i class="icofont-laika link">&#xef71;</i></a>Running tests for database backed mappings</h2>
         <p>Database backed mappings are tested against dockerized instances of Postgres, Oracle and SQL Server. This requires

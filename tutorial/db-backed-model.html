@@ -140,18 +140,18 @@
         
         <h2 id="running-the-demo" class="section"><a class="anchor-link left" href="#running-the-demo"><i class="icofont-laika link">&#xef71;</i></a>Running the demo</h2>
         <p>The demo is packaged as submodule <code>demo</code> in the Grackle project. It is a http4s-based application which can be run
-        from the SBT REPL using <code>sbt-revolver</code>,</p>
+        from the SBT REPL using <code>sbt-revolver</code>.</p>
         <pre><code>sbt:root&gt; demo/reStart
 [info] Application demo not yet started
 [info] Starting application demo in the background ...
 demo Starting demo.Main.main()
 demo INFO  - Ember-Server service bound to address: [::]:8080</code></pre>
         <p>This application hosts the demo services for in-memory and db-backend models, as well as a web-based GraphQL client
-        (GraphQL Playground) which can be used to interact with them. You can run the client for db-backend model in your
-        browser at <a href="http://localhost:8080/playground.html?endpoint=world"><a href="http://localhost:8080/playground.html?endpoint=world">http://localhost:8080/playground.html?endpoint=world</a></a>.</p>
+        (GraphiQL) which can be used to interact with them. You can run the client for db-backend model in your
+        browser at <a href="http://localhost:8080/world"><a href="http://localhost:8080/world">http://localhost:8080/world</a></a>.</p>
         
         <h2 id="query-examples" class="section"><a class="anchor-link left" href="#query-examples"><i class="icofont-laika link">&#xef71;</i></a>Query examples</h2>
-        <p>You can use the Playground to run queries against the model. Paste the following into the query field on left,</p>
+        <p>You can use GraphiQL to run queries against the model. Paste the following into the query field on left,</p>
         <pre class="keep-together pdf epub"><code class="nohighlight"><span>query {
   cities(</span><span class="attribute-name">namePattern</span><span>: </span><span class="string-literal">&quot;London&quot;</span><span>) {
     name
@@ -160,7 +160,7 @@ demo INFO  - Ember-Server service bound to address: [::]:8080</code></pre>
     }
   }
 }</span></code></pre>
-        <p>Click the play button in the centre and you should see the following response on the right,</p>
+        <p>Click the play button and you should see the following response on the right,</p>
         <pre><code class="nohighlight"><span>{
   </span><span class="attribute-name">&quot;data&quot;</span><span>: {
     </span><span class="attribute-name">&quot;cities&quot;</span><span>: [
@@ -379,51 +379,32 @@ demo INFO  - Ember-Server service bound to address: [::]:8080</code></pre>
   }</span></code></pre>
         
         <h2 id="putting-it-all-together" class="section"><a class="anchor-link left" href="#putting-it-all-together"><i class="icofont-laika link">&#xef71;</i></a>Putting it all together</h2>
-        <p>To expose the GraphQL API via http4s we will use the <code>GraphQLService</code> and <code>DemoServer</code> from the <a href="in-memory-model.html#the-service">in-memory
-        example</a>.</p>
+        <p>To expose the GraphQL API via http4s, use the <code>GraphQLRoutes</code> of the <code>grackle-http4s</code> module. See the
+        <code>DemoServer</code> from the <a href="in-memory-model.html#the-service">in-memory example</a>.</p>
         <p>The <code>run</code> method starts the dockerized PostgreSQL database, and exposes the GraphQL API for both the in-memory and the
         db-backend models,</p>
-        <pre class="keep-together pdf epub"><code class="nohighlight"><span class="keyword">object</span><span> </span><span class="type-name">Main</span><span> </span><span class="keyword">extends</span><span> </span><span class="type-name">IOApp</span><span> {
+        <pre><code class="nohighlight"><span class="keyword">object</span><span> </span><span class="type-name">Main</span><span> </span><span class="keyword">extends</span><span> </span><span class="type-name">IOApp</span><span> {
+  </span><span class="keyword">implicit</span><span> </span><span class="keyword">val</span><span> </span><span class="identifier">logger</span><span>: </span><span class="type-name">Logger</span><span>[</span><span class="type-name">IO</span><span>] = </span><span class="type-name">Slf4jLogger</span><span>.</span><span class="identifier">getLogger</span><span>[</span><span class="type-name">IO</span><span>]
+  </span><span class="keyword">implicit</span><span> </span><span class="keyword">val</span><span> </span><span class="identifier">tracer</span><span>: </span><span class="type-name">Tracer</span><span>[</span><span class="type-name">IO</span><span>] = </span><span class="type-name">Tracer</span><span>.</span><span class="identifier">noop</span><span>[</span><span class="type-name">IO</span><span>]
+  </span><span class="keyword">implicit</span><span> </span><span class="keyword">val</span><span> </span><span class="identifier">meter</span><span>: </span><span class="type-name">Meter</span><span>[</span><span class="type-name">IO</span><span>] = </span><span class="type-name">Meter</span><span>.</span><span class="identifier">noop</span><span>[</span><span class="type-name">IO</span><span>]
+
   </span><span class="keyword">def</span><span> </span><span class="declaration-name">run</span><span>(</span><span class="identifier">args</span><span>: </span><span class="type-name">List</span><span>[</span><span class="type-name">String</span><span>]): </span><span class="type-name">IO</span><span>[</span><span class="type-name">ExitCode</span><span>] = {
     (</span><span class="keyword">for</span><span> {
-      </span><span class="identifier">starWarsRoutes</span><span> &lt;- </span><span class="type-name">StarWarsMapping</span><span>[</span><span class="type-name">IO</span><span>].</span><span class="identifier">map</span><span>(</span><span class="identifier">mkRoutes</span><span>(</span><span class="string-literal">&quot;starwars&quot;</span><span>))
-      </span><span class="identifier">worldRoutes</span><span> &lt;- </span><span class="type-name">WorldMapping</span><span>[</span><span class="type-name">IO</span><span>].</span><span class="identifier">map</span><span>(</span><span class="identifier">mkRoutes</span><span>(</span><span class="string-literal">&quot;world&quot;</span><span>))
-      </span><span class="identifier">_</span><span> &lt;- </span><span class="identifier">mkServer</span><span>(</span><span class="identifier">starWarsRoutes</span><span> &lt;+&gt; </span><span class="identifier">worldRoutes</span><span>)
+      </span><span class="identifier">starWars</span><span> &lt;- </span><span class="type-name">StarWarsMapping</span><span>[</span><span class="type-name">IO</span><span>].</span><span class="identifier">evalMap</span><span>(</span><span class="identifier">mkRoutes</span><span>(</span><span class="string-literal">&quot;starwars&quot;</span><span>))
+      </span><span class="identifier">world</span><span> &lt;- </span><span class="type-name">WorldMapping</span><span>[</span><span class="type-name">IO</span><span>].</span><span class="identifier">evalMap</span><span>(</span><span class="identifier">mkRoutes</span><span>(</span><span class="string-literal">&quot;world&quot;</span><span>))
+      </span><span class="identifier">_</span><span> &lt;- </span><span class="identifier">mkServer</span><span>(</span><span class="identifier">wsb</span><span> =&gt; </span><span class="identifier">starWars</span><span>.</span><span class="identifier">routes</span><span>(</span><span class="identifier">wsb</span><span>) &lt;+&gt; </span><span class="identifier">world</span><span>.</span><span class="identifier">routes</span><span>(</span><span class="identifier">wsb</span><span>))
     } </span><span class="keyword">yield</span><span> ()).</span><span class="identifier">useForever</span><span>
   }
 }</span></code></pre>
-        <pre><code class="nohighlight"><span class="keyword">object</span><span> </span><span class="type-name">DemoServer</span><span> {
-  </span><span class="keyword">def</span><span> </span><span class="declaration-name">mkServer</span><span>(</span><span class="identifier">graphQLRoutes</span><span>: </span><span class="type-name">HttpRoutes</span><span>[</span><span class="type-name">IO</span><span>]): </span><span class="type-name">Resource</span><span>[</span><span class="type-name">IO</span><span>, </span><span class="type-name">Unit</span><span>] = {
-    </span><span class="keyword">val</span><span> </span><span class="identifier">httpApp0</span><span> = (
-      </span><span class="comment">// Routes for static resources, i.e. GraphQL Playground
-</span><span>      </span><span class="identifier">resourceServiceBuilder</span><span>[</span><span class="type-name">IO</span><span>](</span><span class="string-literal">&quot;/assets&quot;</span><span>).</span><span class="identifier">toRoutes</span><span> &lt;+&gt;
-        </span><span class="comment">// GraphQL routes
-</span><span>        </span><span class="identifier">graphQLRoutes</span><span>
-    ).</span><span class="identifier">orNotFound</span><span>
-
-    </span><span class="keyword">val</span><span> </span><span class="identifier">httpApp</span><span> = </span><span class="type-name">Logger</span><span>.</span><span class="identifier">httpApp</span><span>(</span><span class="boolean-literal">true</span><span>, </span><span class="boolean-literal">false</span><span>)(</span><span class="identifier">httpApp0</span><span>)
-
-    </span><span class="keyword">val</span><span> </span><span class="identifier">withErrorLogging</span><span>: </span><span class="type-name">HttpApp</span><span>[</span><span class="type-name">IO</span><span>] = </span><span class="type-name">ErrorHandling</span><span>
-      .</span><span class="type-name">Recover</span><span>
-      .</span><span class="identifier">total</span><span>(
-        </span><span class="type-name">ErrorAction</span><span>.</span><span class="identifier">log</span><span>(
-          </span><span class="identifier">httpApp</span><span>,
-          </span><span class="identifier">messageFailureLogAction</span><span> = </span><span class="identifier">errorHandler</span><span>,
-          </span><span class="identifier">serviceErrorLogAction</span><span> = </span><span class="identifier">errorHandler</span><span>))
-
+        <pre class="keep-together pdf epub"><code class="nohighlight"><span>  </span><span class="keyword">def</span><span> </span><span class="declaration-name">mkServer</span><span>(</span><span class="identifier">graphQLRoutes</span><span>: </span><span class="type-name">WebSocketBuilder2</span><span>[</span><span class="type-name">IO</span><span>] =&gt; </span><span class="type-name">HttpRoutes</span><span>[</span><span class="type-name">IO</span><span>]): </span><span class="type-name">Resource</span><span>[</span><span class="type-name">IO</span><span>, </span><span class="type-name">Unit</span><span>] =
     </span><span class="comment">// Spin up the server ...
 </span><span>    </span><span class="type-name">EmberServerBuilder</span><span>
       .</span><span class="keyword">default</span><span>[</span><span class="type-name">IO</span><span>]
       .</span><span class="identifier">withHost</span><span>(</span><span class="string-literal">ip&quot;0.0.0.0&quot;</span><span>)
       .</span><span class="identifier">withPort</span><span>(</span><span class="string-literal">port&quot;8080&quot;</span><span>)
-      .</span><span class="identifier">withHttpApp</span><span>(</span><span class="identifier">withErrorLogging</span><span>)
+      .</span><span class="identifier">withHttpWebSocketApp</span><span>(</span><span class="identifier">graphQLRoutes</span><span>(</span><span class="identifier">_</span><span>).</span><span class="identifier">orNotFound</span><span>)
       .</span><span class="identifier">build</span><span>
-      .</span><span class="identifier">void</span><span>
-  }
-
-  </span><span class="keyword">def</span><span> </span><span class="declaration-name">errorHandler</span><span>(</span><span class="identifier">t</span><span>: </span><span class="type-name">Throwable</span><span>, </span><span class="identifier">msg</span><span>: =&gt; </span><span class="type-name">String</span><span>): </span><span class="type-name">IO</span><span>[</span><span class="type-name">Unit</span><span>] =
-    </span><span class="type-name">IO</span><span>.</span><span class="identifier">println</span><span>(</span><span class="identifier">msg</span><span>) &gt;&gt; </span><span class="type-name">IO</span><span>.</span><span class="identifier">println</span><span>(</span><span class="identifier">t</span><span>) &gt;&gt; </span><span class="type-name">IO</span><span>.</span><span class="identifier">println</span><span>(</span><span class="identifier">t</span><span>.</span><span class="identifier">printStackTrace</span><span>())
-}</span></code></pre>
+      .</span><span class="identifier">void</span></code></pre>
 
         
 <hr class="footer-rule"/>
