@@ -17,19 +17,26 @@ package demo
 
 import cats.effect.{ExitCode, IO, IOApp}
 import cats.syntax.all._
+import org.typelevel.log4cats.Logger
+import org.typelevel.log4cats.slf4j.Slf4jLogger
+import org.typelevel.otel4s.metrics.Meter
+import org.typelevel.otel4s.trace.Tracer
 
-import demo.DemoServer.mkServer
-import demo.GraphQLService.mkRoutes
+import demo.DemoServer.{mkRoutes, mkServer}
 import demo.starwars.StarWarsMapping
 import demo.world.WorldMapping
 
 // #main
 object Main extends IOApp {
+  implicit val logger: Logger[IO] = Slf4jLogger.getLogger[IO]
+  implicit val tracer: Tracer[IO] = Tracer.noop[IO]
+  implicit val meter: Meter[IO] = Meter.noop[IO]
+
   def run(args: List[String]): IO[ExitCode] = {
     (for {
-      starWarsRoutes <- StarWarsMapping[IO].map(mkRoutes("starwars"))
-      worldRoutes <- WorldMapping[IO].map(mkRoutes("world"))
-      _ <- mkServer(starWarsRoutes <+> worldRoutes)
+      starWars <- StarWarsMapping[IO].evalMap(mkRoutes("starwars"))
+      world <- WorldMapping[IO].evalMap(mkRoutes("world"))
+      _ <- mkServer(wsb => starWars.routes(wsb) <+> world.routes(wsb))
     } yield ()).useForever
   }
 }

@@ -13,6 +13,7 @@ val disciplineMunitVersion = "2.0.0"
 val doobieVersion = "1.0.0-RC14"
 val fs2Version = "3.16.0"
 val http4sVersion = "0.23.39"
+val http4sJdkHttpClientVersion = "0.10.0"
 val kindProjectorVersion = "0.13.4"
 val literallyVersion = "1.2.0"
 val logbackVersion = "1.6.8"
@@ -24,6 +25,7 @@ val munitCatsEffectVersion = "2.2.1"
 val munitScalaCheckVersion = "1.3.1"
 val mysqlDriverVersion = "26.10.0"
 val oracleDriverVersion = "23.26.4.0.0"
+val otel4sVersion = "1.2.0"
 val postgresVersion = "42.7.15"
 val skunkVersion = "1.0.0"
 val sqliteDriverVersion = "3.55.0.0"
@@ -254,6 +256,7 @@ lazy val modules: List[CompositeProject] = List(
   doobieh2,
   skunk,
   generic,
+  http4s,
   docs,
   unidocs,
   demo,
@@ -532,10 +535,41 @@ lazy val generic = crossProject(JVMPlatform, JSPlatform, NativePlatform)
   )
   .nativeSettings(nativeSettings)
 
+lazy val http4s = crossProject(JVMPlatform)
+  .crossType(CrossType.Pure)
+  .in(file("modules/http4s"))
+  .enablePlugins(AutomateHeaderPlugin)
+  .disablePlugins(RevolverPlugin)
+  // TODO: cross-compile to JS and Native
+  .dependsOn(core, circe % Test)
+  .settings(commonSettings)
+  .settings(
+    name := "grackle-http4s",
+    tlVersionIntroduced := Map("2.13" -> "0.32.0", "3" -> "0.32.0"),
+    libraryDependencies ++= Seq(
+      "io.circe" %%% "circe-parser" % circeVersion,
+      "org.http4s" %%% "http4s-circe" % http4sVersion,
+      "org.http4s" %%% "http4s-dsl" % http4sVersion,
+      "org.http4s" %%% "http4s-server" % http4sVersion,
+      "org.typelevel" %%% "otel4s-core-metrics" % otel4sVersion,
+      "org.typelevel" %%% "otel4s-core-trace" % otel4sVersion,
+      "org.typelevel" %%% "otel4s-semconv" % otel4sVersion,
+      "org.typelevel" %%% "otel4s-semconv-experimental" % otel4sVersion,
+      "org.typelevel" %%% "log4cats-core" % log4catsVersion,
+      "ch.qos.logback" % "logback-classic" % logbackVersion % Test,
+      "org.http4s" %%% "http4s-ember-server" % http4sVersion % Test,
+      "org.http4s" %%% "http4s-jdk-http-client" % http4sJdkHttpClientVersion % Test,
+      "org.typelevel" %%% "cats-effect-testkit" % catsEffectVersion % Test,
+      "org.typelevel" %%% "log4cats-slf4j" % log4catsVersion % Test,
+      "org.typelevel" %%% "log4cats-testing" % log4catsVersion % Test,
+      "org.typelevel" %%% "otel4s-oteljava-testkit" % otel4sVersion % Test
+    )
+  )
+
 lazy val demo = project
   .in(file("demo"))
   .enablePlugins(NoPublishPlugin, AutomateHeaderPlugin)
-  .dependsOn(buildInfo.jvm, core.jvm, generic.jvm, doobiepg)
+  .dependsOn(buildInfo.jvm, core.jvm, generic.jvm, doobiepg, http4s.jvm)
   .settings(commonSettings)
   .settings(
     name := "grackle-demo",
@@ -548,10 +582,7 @@ lazy val demo = project
       // Pin transitive Postgres JDBC driver to >= 42.7.11 (CVE-2026-42198 / GHSA-98qh-xjc8-98pq)
       "org.postgresql" % "postgresql" % postgresVersion,
       "org.typelevel" %% "doobie-hikari" % doobieVersion,
-      "org.http4s" %% "http4s-ember-server" % http4sVersion,
-      "org.http4s" %% "http4s-ember-client" % http4sVersion,
-      "org.http4s" %% "http4s-circe" % http4sVersion,
-      "org.http4s" %% "http4s-dsl" % http4sVersion
+      "org.http4s" %% "http4s-ember-server" % http4sVersion
     ),
     reStart := // Redefine reStart to depend on pgUp
       Def
@@ -640,6 +671,7 @@ lazy val unidocs = project
       doobiesqlite,
       doobieh2,
       skunk.jvm,
-      generic.jvm
+      generic.jvm,
+      http4s.jvm
     )
   )

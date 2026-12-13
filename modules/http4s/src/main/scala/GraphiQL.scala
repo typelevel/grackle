@@ -1,0 +1,186 @@
+// Copyright (c) 2016-2025 Association of Universities for Research in Astronomy, Inc. (AURA)
+// Copyright (c) 2016-2025 Grackle Contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package grackle.http4s
+
+import cats.syntax.all.*
+
+private[http4s] object GraphiQL {
+
+  /**
+   * GraphiQL Explorer HTML page.
+   *
+   * @param graphQLPath
+   *   path of the GraphQL endpoint
+   * @param wsPath
+   *   path of the WebSocket endpoint. With `None`, the page has no subscription client.
+   */
+  def apply(
+      graphQLPath: String,
+      wsPath: Option[String]
+  ): String = {
+    val subscriptionClient =
+      wsPath.fold("")(p => s"subscriptionClient: createClient({ url: '$p' }),")
+    val (wsImport, wsImportMap) = wsPath.foldMap(_ =>
+      (
+        "import { createClient } from 'graphql-ws';",
+        """"graphql-ws": "https://esm.sh/graphql-ws@6.4.2","""))
+    // https://github.com/graphql/graphiql/tree/main/examples/graphiql-cdn
+    s"""|<!doctype html>
+        |<html lang="en">
+        |  <head>
+        |    <meta charset="UTF-8" />
+        |    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        |    <title>GraphiQL Explorer</title>
+        |    <style>
+        |      body {
+        |        margin: 0;
+        |      }
+        |
+        |      #graphiql {
+        |        height: 100dvh;
+        |      }
+        |
+        |      .loading {
+        |        height: 100%;
+        |        display: flex;
+        |        flex-direction: column;
+        |        align-items: center;
+        |        justify-content: center;
+        |        gap: 24px;
+        |        color-scheme: light dark;
+        |        background: Canvas;
+        |        color: CanvasText;
+        |        font:
+        |          14px/1.5 system-ui,
+        |          sans-serif;
+        |      }
+        |
+        |      .loading-status {
+        |        display: flex;
+        |        align-items: center;
+        |        gap: 8px;
+        |      }
+        |
+        |      .loading-status::before {
+        |        content: '';
+        |        width: 14px;
+        |        height: 14px;
+        |        border: 2px solid #e1009833;
+        |        border-top-color: #e10098;
+        |        border-radius: 50%;
+        |      }
+        |
+        |      @media (prefers-reduced-motion: no-preference) {
+        |        .loading-status::before {
+        |          animation: graphiql-loading-spin 0.8s linear infinite;
+        |        }
+        |      }
+        |
+        |      @keyframes graphiql-loading-spin {
+        |        to {
+        |          transform: rotate(360deg);
+        |        }
+        |      }
+        |    </style>
+        |    <link
+        |      rel="stylesheet"
+        |      href="https://esm.sh/graphiql@6.0.1/dist/style.css"
+        |      integrity="sha384-kZw6gcc6QxUhS9natgW63nMJYA/u+v0MRKt8dCsiLcdw89v6rt7aeCf1IYtVpHJf"
+        |      crossorigin="anonymous"
+        |    />
+        |    <!--
+        |     * Note:
+        |     * The ?standalone flag bundles the module along with all of its `dependencies`, excluding `peerDependencies`, into a single JavaScript file.
+        |     * `@emotion/is-prop-valid` is a shim to remove the console error ` module "@emotion /is-prop-valid" not found`. Upstream issue: https://github.com/motiondivision/motion/issues/3126
+        |    -->
+        |    <script type="importmap">
+        |      {
+        |        "imports": {
+        |          "react": "https://esm.sh/react@19.3.1",
+        |          "react/": "https://esm.sh/react@19.3.1/",
+        |          "react-dom": "https://esm.sh/react-dom@19.3.1",
+        |          "react-dom/": "https://esm.sh/react-dom@19.3.1/",
+        |          "graphiql": "https://esm.sh/graphiql@6.0.1?standalone&external=react,react-dom,@graphiql/react,graphql",
+        |          "graphiql/": "https://esm.sh/graphiql@6.0.1/",
+        |          "graphiql/setup-workers/esm.sh": "https://esm.sh/graphiql@6.0.1/setup-workers/esm.sh?deps=@graphiql/react@1.0.2",
+        |          "@graphiql/react": "https://esm.sh/@graphiql/react@1.0.2?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+        |          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@1.0.1?standalone&external=graphql",
+        |          "graphql": "https://esm.sh/graphql@17.1.0",
+        |          $wsImportMap
+        |          "@emotion/is-prop-valid": "data:text/javascript,"
+        |        }
+        |      }
+        |    </script>
+        |    <script type="module">
+        |      import React from 'react';
+        |      import ReactDOM from 'react-dom/client';
+        |      import { GraphiQL } from 'graphiql';
+        |      import { createTransport } from '@graphiql/toolkit';
+        |      $wsImport
+        |      import 'graphiql/setup-workers/esm.sh';
+        |
+        |      const transport = createTransport({
+        |        url: '$graphQLPath',
+        |        $subscriptionClient
+        |      });
+        |
+        |      function App() {
+        |        return React.createElement(GraphiQL, {
+        |          transport,
+        |          defaultEditorToolsVisibility: true,
+        |          shouldPersistHeaders: true,
+        |        });
+        |      }
+        |
+        |      const container = document.getElementById('graphiql');
+        |      const root = ReactDOM.createRoot(container);
+        |      root.render(React.createElement(App));
+        |    </script>
+        |  </head>
+        |  <body>
+        |    <div id="graphiql">
+        |      <div class="loading" role="status">
+        |        <svg
+        |          aria-hidden="true"
+        |          width="64"
+        |          height="64"
+        |          xmlns="http://www.w3.org/2000/svg"
+        |          fill="#e10098"
+        |          viewBox="0 0 400 400"
+        |        >
+        |          <path d="m57.468 302.66-14.376-8.3 160.15-277.38 14.376 8.3z" />
+        |          <path d="M39.8 272.2h320.3v16.6H39.8z" />
+        |          <path
+        |            d="m206.348 374.026-160.21-92.5 8.3-14.376 160.21 92.5zm139.174-241.079-160.21-92.5 8.3-14.376 160.21 92.5z"
+        |          />
+        |          <path d="m54.482 132.883-8.3-14.375 160.21-92.5 8.3 14.376z" />
+        |          <path
+        |            d="m342.568 302.663-160.15-277.38 14.376-8.3 160.15 277.38zM52.5 107.5h16.6v185H52.5zm278.4 0h16.6v185h-16.6z"
+        |          />
+        |          <path d="m203.522 367-7.25-12.558 139.34-80.45 7.25 12.557z" />
+        |          <path
+        |            d="M369.5 297.9c-9.6 16.7-31 22.4-47.7 12.8s-22.4-31-12.8-47.7 31-22.4 47.7-12.8c16.8 9.7 22.5 31 12.8 47.7M90.9 137c-9.6 16.7-31 22.4-47.7 12.8s-22.4-31-12.8-47.7 31-22.4 47.7-12.8c16.7 9.7 22.4 31 12.8 47.7M30.5 297.9c-9.6-16.7-3.9-38 12.8-47.7 16.7-9.6 38-3.9 47.7 12.8 9.6 16.7 3.9 38-12.8 47.7-16.8 9.6-38.1 3.9-47.7-12.8M309.1 137c-9.6-16.7-3.9-38 12.8-47.7 16.7-9.6 38-3.9 47.7 12.8 9.6 16.7 3.9 38-12.8 47.7-16.7 9.6-38.1 3.9-47.7-12.8M200 395.8c-19.3 0-34.9-15.6-34.9-34.9S180.7 326 200 326s34.9 15.6 34.9 34.9c0 19.2-15.6 34.9-34.9 34.9M200 74c-19.3 0-34.9-15.6-34.9-34.9S180.7 4.2 200 4.2s34.9 15.6 34.9 34.9S219.3 74 200 74"
+        |          />
+        |        </svg>
+        |        <span class="loading-status">Loading GraphiQL…</span>
+        |      </div>
+        |    </div>
+        |  </body>
+        |</html>
+        |""".stripMargin
+  }
+
+}
