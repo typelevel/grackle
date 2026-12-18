@@ -15,6 +15,7 @@
 
 package grackle
 
+import cats.data.Chain
 import cats.implicits._
 
 /**
@@ -70,29 +71,29 @@ object DefinitionSummary {
           vds.map(VariableDef.fromAst),
           directiveRefs(dirs) ++ vars,
           spreads,
-          fields,
+          fields.toList,
           location)
 
       case Ast.OperationDefinition.QueryShorthand(sels) =>
         val (vars, spreads, fields) = selectionRefs(sels)
-        Operation(OperationKind.Query, None, Nil, vars, spreads, fields, None)
+        Operation(OperationKind.Query, None, Nil, vars, spreads, fields.toList, None)
 
       case Ast.FragmentDefinition(nme, tpe, dirs, sels, _) =>
         val (vars, spreads, fields) = selectionRefs(sels)
-        Fragment(nme.value, tpe.name, directiveRefs(dirs) ++ vars, spreads, fields)
+        Fragment(nme.value, tpe.name, directiveRefs(dirs) ++ vars, spreads, fields.toList)
     }
 
-  private[grackle] def selectionRefs(
-      sels: List[Ast.Selection]): (Set[String], Map[String, List[(Int, Int)]], List[FieldRef]) =
+  private[grackle] def selectionRefs(sels: List[Ast.Selection])
+      : (Set[String], Map[String, List[(Int, Int)]], Chain[FieldRef]) =
     sels.foldMap {
       case Ast.Selection.Field(alias, nme, args, dirs, child, location) =>
         val (vars, spreads, fields) = selectionRefs(child)
         (
           argumentRefs(args) ++ directiveRefs(dirs) ++ vars,
           spreads,
-          FieldRef(alias.map(_.value), nme.value, location) :: fields)
+          FieldRef(alias.map(_.value), nme.value, location) +: fields)
       case Ast.Selection.FragmentSpread(nme, dirs, location) =>
-        (directiveRefs(dirs), Map(nme.value -> location.toList), Nil)
+        (directiveRefs(dirs), Map(nme.value -> location.toList), Chain.empty)
       case Ast.Selection.InlineFragment(_, dirs, child, _) =>
         val (vars, spreads, fields) = selectionRefs(child)
         (directiveRefs(dirs) ++ vars, spreads, fields)
