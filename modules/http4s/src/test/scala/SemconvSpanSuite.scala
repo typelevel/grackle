@@ -30,7 +30,7 @@ import org.typelevel.otel4s.AnyValue
 import org.typelevel.otel4s.oteljava.AttributeConverters.*
 import org.typelevel.otel4s.trace.Tracer
 
-import grackle.{Mapping, Problem, Result}
+import grackle.{ExecutableDocument, Mapping, Problem, Result}
 import grackle.Problem.PathSegment
 import grackle.QueryCompiler.SelectElaborator
 import grackle.circe.CirceMapping
@@ -242,7 +242,7 @@ class SemconvSpanSuite extends CatsEffectSuite {
     val count = new java.util.concurrent.atomic.AtomicInteger(0)
     val parses = { (doc: String) =>
       count.incrementAndGet()
-      SemconvMapping.graphQLParser.parseText(doc).toOption
+      ExecutableDocument.parse(doc, SemconvMapping.graphQLParser).toOption
     }
     for {
       trace <- OperationTrace.start(

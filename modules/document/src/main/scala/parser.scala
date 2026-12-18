@@ -25,7 +25,7 @@ import cats.parse.Rfc5234.{cr, crlf, digit, hexdig, lf}
 
 trait GraphQLParser {
   def config: GraphQLParser.Config
-  def parseText(text: String): Result[Ast.Document]
+  private[grackle] def parseText(text: String): Result[Ast.Document]
 }
 
 object GraphQLParser {
@@ -63,7 +63,7 @@ object GraphQLParser {
   private final class Impl(val config: Config) extends GraphQLParser {
     import config._
 
-    def parseText(text: String): Result[Ast.Document] = {
+    private[grackle] def parseText(text: String): Result[Ast.Document] = {
       val res = Document.parseAll(text)
       if (config.terseError) toResultTerseError(res) else toResult(res)
     }
@@ -288,29 +288,29 @@ object GraphQLParser {
           Ast.EnumValueDefinition(name, desc.map(_.value), dirs.getOrElse(Nil))
       }
 
-    lazy val DirectiveLocations: Parser0[List[Ast.DirectiveLocation]] =
+    lazy val DirectiveLocations: Parser0[List[DirectiveLocation]] =
       punctuation("|").? *> DirectiveLocation.repSep0(punctuation("|"))
 
-    lazy val DirectiveLocation: Parser[Ast.DirectiveLocation] =
-      keyword("QUERY").as(Ast.DirectiveLocation.QUERY) |
-        keyword("MUTATION").as(Ast.DirectiveLocation.MUTATION) |
-        keyword("SUBSCRIPTION").as(Ast.DirectiveLocation.SUBSCRIPTION) |
-        keyword("FIELD_DEFINITION").as(Ast.DirectiveLocation.FIELD_DEFINITION) |
-        keyword("FIELD").as(Ast.DirectiveLocation.FIELD) |
-        keyword("FRAGMENT_DEFINITION").as(Ast.DirectiveLocation.FRAGMENT_DEFINITION) |
-        keyword("FRAGMENT_SPREAD").as(Ast.DirectiveLocation.FRAGMENT_SPREAD) |
-        keyword("INLINE_FRAGMENT").as(Ast.DirectiveLocation.INLINE_FRAGMENT) |
-        keyword("VARIABLE_DEFINITION").as(Ast.DirectiveLocation.VARIABLE_DEFINITION) |
-        keyword("SCHEMA").as(Ast.DirectiveLocation.SCHEMA) |
-        keyword("SCALAR").as(Ast.DirectiveLocation.SCALAR) |
-        keyword("OBJECT").as(Ast.DirectiveLocation.OBJECT) |
-        keyword("ARGUMENT_DEFINITION").as(Ast.DirectiveLocation.ARGUMENT_DEFINITION) |
-        keyword("INTERFACE").as(Ast.DirectiveLocation.INTERFACE) |
-        keyword("UNION").as(Ast.DirectiveLocation.UNION) |
-        keyword("ENUM_VALUE").as(Ast.DirectiveLocation.ENUM_VALUE) |
-        keyword("ENUM").as(Ast.DirectiveLocation.ENUM) |
-        keyword("INPUT_OBJECT").as(Ast.DirectiveLocation.INPUT_OBJECT) |
-        keyword("INPUT_FIELD_DEFINITION").as(Ast.DirectiveLocation.INPUT_FIELD_DEFINITION)
+    lazy val DirectiveLocation: Parser[DirectiveLocation] =
+      keyword("QUERY").as(grackle.DirectiveLocation.QUERY) |
+        keyword("MUTATION").as(grackle.DirectiveLocation.MUTATION) |
+        keyword("SUBSCRIPTION").as(grackle.DirectiveLocation.SUBSCRIPTION) |
+        keyword("FIELD_DEFINITION").as(grackle.DirectiveLocation.FIELD_DEFINITION) |
+        keyword("FIELD").as(grackle.DirectiveLocation.FIELD) |
+        keyword("FRAGMENT_DEFINITION").as(grackle.DirectiveLocation.FRAGMENT_DEFINITION) |
+        keyword("FRAGMENT_SPREAD").as(grackle.DirectiveLocation.FRAGMENT_SPREAD) |
+        keyword("INLINE_FRAGMENT").as(grackle.DirectiveLocation.INLINE_FRAGMENT) |
+        keyword("VARIABLE_DEFINITION").as(grackle.DirectiveLocation.VARIABLE_DEFINITION) |
+        keyword("SCHEMA").as(grackle.DirectiveLocation.SCHEMA) |
+        keyword("SCALAR").as(grackle.DirectiveLocation.SCALAR) |
+        keyword("OBJECT").as(grackle.DirectiveLocation.OBJECT) |
+        keyword("ARGUMENT_DEFINITION").as(grackle.DirectiveLocation.ARGUMENT_DEFINITION) |
+        keyword("INTERFACE").as(grackle.DirectiveLocation.INTERFACE) |
+        keyword("UNION").as(grackle.DirectiveLocation.UNION) |
+        keyword("ENUM_VALUE").as(grackle.DirectiveLocation.ENUM_VALUE) |
+        keyword("ENUM").as(grackle.DirectiveLocation.ENUM) |
+        keyword("INPUT_OBJECT").as(grackle.DirectiveLocation.INPUT_OBJECT) |
+        keyword("INPUT_FIELD_DEFINITION").as(grackle.DirectiveLocation.INPUT_FIELD_DEFINITION)
 
     lazy val QueryShorthand: Parser[Ast.OperationDefinition.QueryShorthand] =
       SelectionSet.map(Ast.OperationDefinition.QueryShorthand.apply)

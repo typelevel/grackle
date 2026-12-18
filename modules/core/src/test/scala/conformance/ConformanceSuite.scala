@@ -55,7 +55,7 @@ abstract protected[conformance] class ConformanceSuite extends CatsEffectSuite {
    */
   def parses(name: TestOptions)(doc: String)(implicit loc: Location): Unit =
     test(name) {
-      val res = graphQLParser.parseText(gql(doc))
+      val res = ExecutableDocument.parse(gql(doc), graphQLParser)
       assert(res.hasValue, problems("the document did not parse", res))
     }
 

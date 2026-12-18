@@ -20,7 +20,6 @@ import cats.implicits._
 import io.circe.Json
 import io.circe.literal._
 import munit.CatsEffectSuite
-import utils.QueryLocations._
 
 import grackle._
 import grackle.Predicate._
@@ -28,6 +27,7 @@ import grackle.Query._
 import grackle.QueryCompiler._
 import grackle.Value._
 import grackle.syntax._
+import grackle.utils.QueryLocations._
 
 final class FragmentSuite extends CatsEffectSuite {
   def runOperation(op: Result[Operation]): IO[List[Json]] = {

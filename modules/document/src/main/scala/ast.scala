@@ -15,7 +15,7 @@
 
 package grackle
 
-object Ast {
+private[grackle] object Ast {
 
   type Document = List[Definition]
 
@@ -255,28 +255,4 @@ object Ast {
       directives: List[Directive],
       fields: List[InputValueDefinition]
   ) extends TypeExtension
-
-  sealed trait DirectiveLocation
-  object DirectiveLocation {
-    case object QUERY extends DirectiveLocation
-    case object MUTATION extends DirectiveLocation
-    case object SUBSCRIPTION extends DirectiveLocation
-    case object FIELD extends DirectiveLocation
-    case object FRAGMENT_DEFINITION extends DirectiveLocation
-    case object FRAGMENT_SPREAD extends DirectiveLocation
-    case object INLINE_FRAGMENT extends DirectiveLocation
-    case object VARIABLE_DEFINITION extends DirectiveLocation
-
-    case object SCHEMA extends DirectiveLocation
-    case object SCALAR extends DirectiveLocation
-    case object OBJECT extends DirectiveLocation
-    case object FIELD_DEFINITION extends DirectiveLocation
-    case object ARGUMENT_DEFINITION extends DirectiveLocation
-    case object INTERFACE extends DirectiveLocation
-    case object UNION extends DirectiveLocation
-    case object ENUM extends DirectiveLocation
-    case object ENUM_VALUE extends DirectiveLocation
-    case object INPUT_OBJECT extends DirectiveLocation
-    case object INPUT_FIELD_DEFINITION extends DirectiveLocation
-  }
 }

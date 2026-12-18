@@ -18,7 +18,7 @@ package compiler
 import munit.CatsEffectSuite
 
 import grackle._
-import grackle.Ast.DirectiveLocation._
+import grackle.DirectiveLocation._
 import grackle.Query._
 import grackle.syntax._
 

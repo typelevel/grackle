@@ -43,6 +43,9 @@ To add Grackle to your project you should add the following to your `build.sbt`,
 // Required: Scala 2.13/3.3+
 libraryDependencies += "org.typelevel" %% "grackle-core" % "@VERSION@"
 
+// Optional: standalone parsing and checking of GraphQL documents, without a schema (included in grackle-core)
+libraryDependencies += "org.typelevel" %% "grackle-document" % "@VERSION@"
+
 // Optional: support for in-memory Json backend using circe
 libraryDependencies += "org.typelevel" %% "grackle-circe" % "@VERSION@"
 

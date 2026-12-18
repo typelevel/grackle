@@ -17,7 +17,7 @@ package grackle
 
 trait QueryMinimizer {
   def minimizeText(text: String): Result[String]
-  def minimizeDocument(doc: Ast.Document): String
+  private[grackle] def minimizeDocument(doc: Ast.Document): String
 }
 
 object QueryMinimizer {
@@ -32,7 +32,7 @@ object QueryMinimizer {
         doc <- parser.parseText(text)
       } yield minimizeDocument(doc)
 
-    def minimizeDocument(doc: Document): String = {
+    private[grackle] def minimizeDocument(doc: Document): String = {
       import OperationDefinition._
       import OperationType._
       import SchemaRenderer.{renderDescription, renderString}

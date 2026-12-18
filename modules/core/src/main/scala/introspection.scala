@@ -151,8 +151,8 @@ object Introspection {
     implicit val typeKindEncoder: Encoder[Value] = Encoder[String].contramap(_.toString)
   }
 
-  implicit val directiveLocationEncoder: Encoder[Ast.DirectiveLocation] = {
-    import Ast.DirectiveLocation._
+  implicit val directiveLocationEncoder: Encoder[DirectiveLocation] = {
+    import DirectiveLocation._
 
     Encoder[String].contramap {
       case QUERY => "QUERY"
@@ -319,7 +319,7 @@ object Introspection {
           ValueField("isRepeatable", _.isRepeatable)
         ),
         LeafMapping[TypeKind.Value](__TypeKindType),
-        LeafMapping[Ast.DirectiveLocation](__DirectiveLocationType)
+        LeafMapping[DirectiveLocation](__DirectiveLocationType)
       )
   }
 }

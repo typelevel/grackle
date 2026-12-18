@@ -19,7 +19,6 @@ import cats.data.NonEmptyChain
 import cats.syntax.all._
 import org.typelevel.literally.Literally
 
-import grackle.Ast.Document
 import grackle.Schema
 
 trait VersionSpecificSyntax {
@@ -29,7 +28,6 @@ trait VersionSpecificSyntax {
 
 class StringContextOps(val sc: StringContext) extends AnyVal {
   def schema(args: Any*): Schema = macro SchemaLiteral.make
-  def doc(args: Any*): Document = macro DocumentLiteral.make
 }
 
 private object SchemaLiteral extends Literally[Schema] {
@@ -49,23 +47,6 @@ private object SchemaLiteral extends Literally[Schema] {
             q"_root_.grackle.Schema($s, _root_.grackle.CompiletimeParsers.schemaParser).toOption.get"))
   }
   def make(c: Context)(args: c.Expr[Any]*): c.Expr[Schema] = apply(c)(args: _*)
-}
-
-private object DocumentLiteral extends Literally[Document] {
-  def validate(c: Context)(s: String): Either[String, c.Expr[Document]] = {
-    import c.universe._
-    CompiletimeParsers
-      .parser
-      .parseText(s)
-      .toEither
-      .bimap(
-        _.fold(
-          thr => show"Invalid document: ${thr.getMessage}",
-          _.toList.mkString("\n  🐞 ", "\n  🐞 ", "\n")),
-        _ => c.Expr(q"_root_.grackle.CompiletimeParsers.parser.parseText($s).toOption.get")
-      )
-  }
-  def make(c: Context)(args: c.Expr[Any]*): c.Expr[Document] = apply(c)(args: _*)
 }
 
 object CompiletimeParsers {
