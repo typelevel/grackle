@@ -2006,7 +2006,7 @@ object SchemaParser {
 object SchemaValidator {
   import SchemaRenderer.renderType
 
-  def validateSchema(
+  private[grackle] def validateSchema(
       schema: Schema,
       defns: List[TypeDefinition],
       typeExtnDefns: List[Ast.TypeExtension]): List[Problem] =
@@ -2053,7 +2053,9 @@ object SchemaValidator {
       checkRoot("subscription", mandatory = false)
   }
 
-  def validateReferences(schema: Schema, defns: List[TypeDefinition]): List[Problem] = {
+  private[grackle] def validateReferences(
+      schema: Schema,
+      defns: List[TypeDefinition]): List[Problem] = {
     @tailrec
     def underlyingName(tpe: Ast.Type): String =
       tpe match {
@@ -2324,7 +2326,7 @@ object SchemaValidator {
     impls.flatMap(validateImplementor)
   }
 
-  def validateTypeExtensions(
+  private[grackle] def validateTypeExtensions(
       defns: List[TypeDefinition],
       extnDefns: List[Ast.TypeExtension]): List[Problem] = {
     extnDefns.mapFilter { extension =>
